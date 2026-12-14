@@ -6,8 +6,10 @@
         endpoint: http://127.0.0.1:9333
         autoStart: true
 
-# The AI Browser is viewed in the harness right Sidebar (same area as Terminal).
-# This enables DSH's shipped Browser tab type; open the live view URL in it.
+# The built-in iframe Browser is disabled; our client plugin registers an
+# extension tab type under kind "browser" that shows /live inside the same
+# right Sidebar slot. Links then open the real Chrome via live view, never an
+# external iframe.
 - id: ui-sidebar-browser
   name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
-  disabled: false
+  disabled: true

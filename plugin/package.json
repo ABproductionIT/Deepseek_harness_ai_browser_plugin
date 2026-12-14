@@ -1,6 +1,6 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "Real Chrome OSINT browser for DeepSeek Harness: scraping/crawling, local object/scene vision, OCR, images, profiles/attach and captcha.",
   "type": "module",
@@ -8,18 +8,26 @@
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./client": "./client.js"
   },
   "files": [
     "index.js",
     "README.md",
     "cordis.patch.yml",
     "locale/*.json",
-    "icon.svg"
+    "icon.svg",
+    "client.js"
   ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
     }
   },
   "engines": {

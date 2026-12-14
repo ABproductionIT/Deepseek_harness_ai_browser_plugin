@@ -28,6 +28,7 @@
     <button id="openBtn" title="Launch or reconnect Chrome">Chrome</button>
     <button id="backBtn" title="Back">←</button>
     <button id="reloadBtn" title="Reload">⟳</button>
+    <button id="popBtn" title="Open AI Browser in a new window" aria-label="Open AI Browser in a new window">↗</button>
     <input id="url" placeholder="https://..." spellcheck="false" />
     <button id="goBtn">Go</button>
     <span id="status">connecting…</span>
@@ -138,6 +139,10 @@
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sendBtn').click(); });
   $('upBtn').onclick = () => json('/v1/scroll', { dy: -650 }).catch(() => {});
   $('downBtn').onclick = () => json('/v1/scroll', { dy: 650 }).catch(() => {});
+  $('popBtn').onclick = () => {
+    // User-initiated only: the AI Browser panel stays in the Sidebar by default.
+    window.open(location.href, '_blank', 'noopener,noreferrer');
+  };
 })();
 </script>
 </body>

@@ -678,6 +678,10 @@ export function apply(ctx, rawConfig = {}) {
     execute: (args, exec) => client('POST', '/v1/wait', args, exec),
   });
 
+  // Start only the local browserd service at profile boot. Chrome starts when
+  // the AI Browser panel or a browser tool actually needs a page.
+  if (config.autoStart) ensureServer(config).catch(() => {});
+
   return {
     endpoint: config.endpoint,
     tools: [...tools.keys()],

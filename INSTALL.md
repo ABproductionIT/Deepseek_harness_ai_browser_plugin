@@ -7,7 +7,7 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.6.1` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.6.2` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -28,8 +28,8 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.6.1.tar.gz
-cd ai-browser-0.6.1
+tar -xzf ai-browser-0.6.2.tar.gz
+cd ai-browser-0.6.2
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -117,7 +117,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.1/plugin" }
+plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.2/plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -240,15 +240,16 @@ cookies/Referer страницы. `browser_download_image` сохраняет о
 
 ### AI Browser в правой панели DSH
 
-Плагин включает встроенную вкладку **Browser** в правой Sidebar (там же, где Terminal). Откройте её
-и введите `http://127.0.0.1:9333/live` (или порт вашего browserd). Live-view показывает кадры
-реального Chrome и передаёт клики, прокрутку, адрес и ввод текста в сфокусированный элемент;
-ссылка на `/live` из чата открывается в этой же панели. Если вкладка не появилась — перезагрузите
-DSH Web. В текущей машине endpoint — `http://127.0.0.1:9345/live`.
+Плагин регистрирует собственную вкладку **AI Browser** в правой Sidebar (там же, где Terminal) и
+отключает штатный iframe-браузер DSH. В right-sidebar guide всегда есть пункт AI Browser; отдельное
+окно/вкладка автоматически не открывается. Ссылки из чата и guide открывают AI Browser, который
+через `http://127.0.0.1:9333/live` показывает и контролирует реальный Chrome. Внутри панели есть
+кнопка **↗ Open in new window** — только она открывает AI Browser в отдельном окне.
 
-Вкладка Browser в DSH — iframe, поэтому Google и другие сайты с `X-Frame-Options`/CSP
-напрямую дадут `refused to connect`. Открывайте их через живую панель:
-`http://127.0.0.1:9333/live?url=https://www.google.com` (или адресную строку внутри `/live`).
+Если browserd запущен на другом порту, задайте `localStorage.setItem("aibrowser.liveUrl",
+"http://127.0.0.1:9345/live")` и перезагрузите DSH Web. Прямой `/live?url=...` тоже работает.
+Отдельная навигация внешнего браузера не используется: штатный iframe DSH отключён, чат-ссылки
+обрабатывает AI Browser.
 
 REST и MCP описаны в
 `README.md`; MCP можно подключить и без плагина:
@@ -261,7 +262,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.1/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.2/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -354,7 +355,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.6.1/
+ai-browser-0.6.2/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки

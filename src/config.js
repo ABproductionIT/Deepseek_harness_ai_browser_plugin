@@ -117,8 +117,9 @@ export function loadConfig(overrides = {}) {
       'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
       'browser_crawl follows same-domain links with depth/page limits. ' +
       'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled. ' +
-      'browser_open returns liveUrl: open it in the DSH right-Sidebar Browser tab to see and control the real Chrome in-harness. ' +
-      'The DSH Browser tab is an iframe and cannot embed Google or sites with X-Frame-Options: present links as `<liveUrl>?url=<target>` (for example http://127.0.0.1:9333/live?url=https://www.google.com) so they open in the live panel. ' +
+      'The DSH right-Sidebar AI Browser is a custom tab registered by the client plugin (the built-in iframe browser is disabled); ' +
+      'browser_open returns liveUrl for the live page. HTTP(S) links from chat open the AI Browser tab and navigate the real Chrome, not an external browser. ' +
+      'The panel is opened on demand and is not auto-spawned as a separate window. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };
