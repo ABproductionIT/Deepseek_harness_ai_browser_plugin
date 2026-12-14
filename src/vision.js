@@ -50,11 +50,80 @@ export class VisionService {
     this.sceneSessionPromise = null;
     this.sceneLabels = null;
     this.queue = Promise.resolve();
+    this.visionIdleMs = Math.max(1000, Number(config.visionIdleMs ?? 60_000));
+    this.idleTimer = null;
+    this.active = 0;
     env.localModelPath = this.modelsDir;
     env.allowRemoteModels = false;
     env.allowLocalModels = true;
     env.cacheDir = path.join(config.dataDir, 'vision-cache');
     fs.mkdirSync(env.cacheDir, { recursive: true });
+  }
+
+  #clearIdle() {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  #scheduleIdle() {
+    this.#clearIdle();
+    if (this.active > 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      this.unload().catch(() => {});
+    }, this.visionIdleMs);
+    this.idleTimer.unref?.();
+  }
+
+  /** Report whether the local models are currently loaded. */
+  status() {
+    return {
+      enabled: Boolean(this.detectorPromise || this.sceneSessionPromise),
+      detectorLoaded: Boolean(this.detectorPromise),
+      sceneLoaded: Boolean(this.sceneSessionPromise),
+      active: this.active,
+      idleMs: this.visionIdleMs,
+    };
+  }
+
+  /** Load both models now (the agent can call this explicitly). */
+  async enable() {
+    this.#clearIdle();
+    await Promise.all([this.#detector(), this.#sceneSession()]);
+    this.#scheduleIdle();
+    return this.status();
+  }
+
+  /**
+   * Unload both ONNX runtimes/model sessions to free RAM. The next analysis
+   * transparently reloads them. Also called automatically after idle.
+   */
+  async unload() {
+    this.#clearIdle();
+    await this.queue.catch(() => {});
+    if (this.active > 0) {
+      this.#scheduleIdle();
+      return this.status();
+    }
+    const detector = this.detectorPromise;
+    this.detectorPromise = null;
+    try {
+      const loaded = await detector;
+      await loaded?.dispose?.();
+    } catch {
+      /* already unloaded */
+    }
+    const scene = this.sceneSessionPromise;
+    this.sceneSessionPromise = null;
+    try {
+      const session = await scene;
+      await session?.release?.();
+    } catch {
+      /* already unloaded */
+    }
+    return this.status();
   }
 
   async #detector() {
@@ -152,7 +221,7 @@ export class VisionService {
   async analyze(imagePath, options = {}) {
     const threshold = Math.min(0.95, Math.max(0.05, Number(options.threshold ?? 0.35)));
     const topk = Math.min(20, Math.max(1, Number(options.topk ?? 8)));
-    const run = async () => {
+    const runInner = async () => {
       const started = Date.now();
       const warnings = [];
       const metadata = await sharp(imagePath).metadata().catch(() => null);
@@ -213,6 +282,16 @@ export class VisionService {
         elapsedMs: Date.now() - started,
         warnings,
       };
+    };
+    const run = async () => {
+      this.#clearIdle();
+      this.active += 1;
+      try {
+        return await runInner();
+      } finally {
+        this.active = Math.max(0, this.active - 1);
+        if (this.active === 0) this.#scheduleIdle();
+      }
     };
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => {});

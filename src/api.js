@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.6.6',
+          version: '0.6.7',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -228,6 +228,7 @@ export function createApiServer(session, config) {
             topk: num(params.topk, 8),
             includeOcr: truthy(params.includeOcr, true),
             lang: params.lang,
+            action: params.action,
           }),
         );
         return;

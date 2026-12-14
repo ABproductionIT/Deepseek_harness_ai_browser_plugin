@@ -85,6 +85,10 @@ export function loadConfig(overrides = {}) {
     modelsDir: path.resolve(
       /** @type {string} */ (overrides.modelsDir ?? process.env.BROWSERD_MODELS_DIR ?? path.join(ROOT, 'models')),
     ),
+    visionIdleMs: Math.max(
+      1000,
+      Number(overrides.visionIdleMs ?? process.env.BROWSERD_VISION_IDLE_MS ?? 60_000) || 60_000,
+    ),
     captureNetworkBodies: Boolean(
       overrides.captureNetworkBodies ?? boolEnv('BROWSERD_CAPTURE_NETWORK_BODIES', true),
     ),

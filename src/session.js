@@ -2249,7 +2249,18 @@ export class BrowserSession {
     topk = 8,
     includeOcr = true,
     lang,
+    action,
   } = {}) {
+    if (action) {
+      if (action === 'status') return { action: 'status', ...this.visionService.status() };
+      if (action === 'disable' || action === 'unload') {
+        return { action: 'disabled', ...(await this.visionService.unload()) };
+      }
+      if (action === 'enable' || action === 'load') {
+        return { action: 'enabled', ...(await this.visionService.enable()) };
+      }
+      if (action !== 'analyze') throw badRequest(`unknown vision action: ${action}`);
+    }
     let imageFile;
     let tab = null;
     let screenshotPath = null;

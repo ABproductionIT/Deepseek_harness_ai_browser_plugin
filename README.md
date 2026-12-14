@@ -103,7 +103,7 @@ cookies. При следующем старте сервис подключае�
 | `browser_profiles` | Управление Chrome user-data-dir: list/current/create/use/import/remove |
 | `browser_sessions` | Сохранить/восстановить набор вкладок |
 | `browser_ocr` | OCR скриншота, элемента или файла (Tesseract, eng/rus/hye из коробки) |
-| `browser_vision` | Локальное зрение: YOLOS object detection (боксы) + Places365 сцена + OCR по умолчанию |
+| `browser_vision` | Локальное зрение: YOLOS + Places365 + OCR; модели грузятся лениво, выгружаются после простоя; `action=enable/disable/status` |
 | `browser_snapshot` | Видимые интерактивные элементы со стабильными `ref` + текст страницы |
 | `browser_source` | Полный `html` / `dom` / `text`, сохраняет файл на диск |
 | `browser_parse` | Структурный парсинг: meta/OG, заголовки, ссылки, таблицы, формы, JSON-LD, текст |
@@ -150,7 +150,18 @@ MIME, байты и размеры (PNG/JPEG/GIF/WebP/SVG/ICO). Data-URL и blob
 chair, table, laptop, bottle, …) с confidence и pixel-боксами; Places365-ResNet18 определяет сцену
 (`street`, `coffee shop`, `restaurant patio`, `forest`, `beach`, `office`, …). По умолчанию в ответ
 входит и OCR. Модели лежат в `models/` и работают полностью локально (ONNX/WASM); интернет для
-инференса не нужен. Для скриншота/элемента или `imagePath`:
+инференса не нужен. Они **не грузятся при старте**: первый `browser_vision` поднимает их, затем
+через 60 с простоя они автоматически выгружаются (настраивается `BROWSERD_VISION_IDLE_MS` или
+`visionIdleMs`). Агент может явно управлять этим:
+
+```json
+browser_vision { "action": "status" }
+browser_vision { "action": "enable" }
+browser_vision { "action": "disable" }
+```
+
+`enable` предзагружает обе модели, `disable` освобождает RAM; `analyze` (по умолчанию) сам
+загрузит их при первом запросе. Для скриншота/элемента или `imagePath`:
 
 ```json
 browser_vision { "tabId": "t1", "threshold": 0.35, "topk": 8 }
@@ -446,7 +457,7 @@ node bin/browserd.js [options]
 `BROWSERD_SCRAPES_DIR`, `BROWSERD_MAX_IMAGE_BYTES`, `BROWSERD_TOKEN`,
 `BROWSERD_CAPTURE_NETWORK_BODIES`, `BROWSERD_MAX_NETWORK_BODY_BYTES`,
 `BROWSERD_MAX_NETWORK_BODY_CHARS`, `BROWSERD_OCR_LANG`, `BROWSERD_MODELS_DIR`,
-`BROWSERD_CDP_HOST`,
+`BROWSERD_VISION_IDLE_MS`, `BROWSERD_CDP_HOST`,
 `BROWSERD_HEADLESS=1`, `BROWSERD_SANDBOX=on|off`, `BROWSERD_TIMEOUT_MS`,
 `BROWSERD_NAV_TIMEOUT_MS`, `CHROME_PATH`, `DISPLAY`.
 

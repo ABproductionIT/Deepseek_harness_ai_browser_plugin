@@ -260,8 +260,8 @@ export function apply(ctx, rawConfig = {}) {
     name: 'browser_vision',
     description:
       'Local object detection + scene recognition, no cloud. YOLOS-tiny detects COCO objects with boxes; Places365 classifies ' +
-      'the scene/place. Works on the current screenshot, an element screenshot or an imagePath file. Models are bundled. ' +
-      'includeOcr adds Tesseract text.',
+      'the scene/place. Works on the current screenshot, an element screenshot or an imagePath file. Models are bundled, load lazily ' +
+      'and auto-unload after idle; action enable/disable/status manages them explicitly. includeOcr adds Tesseract text.',
     parameters: params({
       tabId: { type: 'string' },
       selector: { type: 'string' },
@@ -271,6 +271,7 @@ export function apply(ctx, rawConfig = {}) {
       topk: { type: 'integer', description: 'Scene labels; default 8.' },
       includeOcr: { type: 'boolean', description: 'Include Tesseract text; default true.' },
       lang: { type: 'string' },
+      action: { type: 'string', description: 'analyze (default), enable, disable, status. analyze auto-loads models; idle models unload automatically.' },
     }),
     execute: (args, exec) => client('POST', '/v1/vision', args, exec),
   });

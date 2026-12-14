@@ -61,7 +61,7 @@ control, клики, колесо, курсор как в Chrome и прямой
 
 `browser_open`, `browser_navigate`, `browser_search`, `browser_captcha`, `browser_scrape`,
 `browser_crawl`, `browser_attach`, `browser_profiles`, `browser_sessions`, `browser_ocr`,
-`browser_vision`,
+`browser_vision` (локальные модели, ленивая загрузка/автовыгрузка, action enable/disable/status),
 `browser_snapshot`, `browser_source`, `browser_parse`, `browser_images`, `browser_download_image`,
 `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_screenshot`,
 `browser_tabs`, `browser_close`, `browser_eval`, `browser_network`, `browser_console`,

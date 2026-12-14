@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '0.6.6' },
+    { name: 'aibrowser', version: '0.6.7' },
     {
       instructions: config.mcpInstructions,
     },
@@ -112,7 +112,7 @@ export function createMcpServer(client, config) {
       description:
         'Local object detection + scene recognition, no cloud. YOLOS-tiny detects COCO objects with boxes; ' +
         'Places365 classifies the scene/place. Works on the current screenshot, an element screenshot or an imagePath file. ' +
-        'Models are bundled. includeOcr adds Tesseract text.',
+        'Models are bundled and load lazily; they auto-unload after idle. action=enable/disable/status lets the agent manage them explicitly. includeOcr adds Tesseract text.',
       inputSchema: {
         tabId: z.string().optional(),
         selector: z.string().optional(),
@@ -122,6 +122,7 @@ export function createMcpServer(client, config) {
         topk: z.number().int().min(1).max(20).optional().describe('Scene labels; default 8.'),
         includeOcr: z.boolean().optional().describe('Include Tesseract text; default true.'),
         lang: z.string().optional(),
+        action: z.enum(['analyze', 'enable', 'disable', 'status']).optional().describe('Default analyze. Enable/disable/status manage the local models; analyze auto-loads them.'),
       },
     },
     wrap(async (args) => json(await call('POST', '/v1/vision', args))),
