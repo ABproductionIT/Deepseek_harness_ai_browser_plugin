@@ -115,9 +115,10 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.5.0',
+          version: '0.6.0',
           pid: process.pid,
           cdpPort: config.cdpPort,
+          live: `http://127.0.0.1:${config.port}/live`,
         });
         return;
       }
@@ -137,8 +138,8 @@ export function createApiServer(session, config) {
         return;
       }
 
-      if (pathname === '/' && req.method === 'GET') {
-        const file = path.join(config.root, 'src', 'dashboard.html');
+      if ((pathname === '/' || pathname === '/live') && req.method === 'GET') {
+        const file = path.join(config.root, 'src', pathname === '/live' ? 'live.html' : 'dashboard.html');
         if (fs.existsSync(file)) {
           sendText(res, 200, fs.readFileSync(file, 'utf8'), 'text/html; charset=utf-8');
         } else {
@@ -192,6 +193,24 @@ export function createApiServer(session, config) {
 
       if (pathname === '/v1/state' && req.method === 'GET') {
         sendJson(res, 200, await session.state({ tabId: params.tabId }));
+        return;
+      }
+
+      if (pathname === '/v1/vision' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.vision({
+            tabId: params.tabId,
+            selector: params.selector,
+            fullPage: truthy(params.fullPage),
+            imagePath: params.imagePath,
+            threshold: num(params.threshold, 0.35),
+            topk: num(params.topk, 8),
+            includeOcr: truthy(params.includeOcr, true),
+            lang: params.lang,
+          }),
+        );
         return;
       }
 
@@ -547,6 +566,7 @@ export function createApiServer(session, config) {
           quality: params.quality,
           annotate: truthy(params.annotate),
           maxMarks: num(params.maxMarks, 60),
+          save: truthy(params.save, true),
         });
         if (truthy(params.inline)) {
           const buffer = Buffer.from(result.base64, 'base64');

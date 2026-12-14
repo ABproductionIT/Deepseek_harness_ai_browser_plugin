@@ -82,6 +82,9 @@ export function loadConfig(overrides = {}) {
       overrides.maxImageBytes ?? intEnv('BROWSERD_MAX_IMAGE_BYTES', 30 * 1024 * 1024),
     ),
     ocrLang: String(overrides.ocrLang ?? process.env.BROWSERD_OCR_LANG ?? 'eng+rus+hye'),
+    modelsDir: path.resolve(
+      /** @type {string} */ (overrides.modelsDir ?? process.env.BROWSERD_MODELS_DIR ?? path.join(ROOT, 'models')),
+    ),
     captureNetworkBodies: Boolean(
       overrides.captureNetworkBodies ?? boolEnv('BROWSERD_CAPTURE_NETWORK_BODIES', true),
     ),
@@ -113,6 +116,8 @@ export function loadConfig(overrides = {}) {
       'browser_screenshot supports annotate:true for numbered visual marks. ' +
       'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
       'browser_crawl follows same-domain links with depth/page limits. ' +
+      'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled. ' +
+      'browser_open returns liveUrl: open it in the DSH right-Sidebar Browser tab to see and control the real Chrome in-harness. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };

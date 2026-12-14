@@ -31,3 +31,4 @@ scrapes/
 .browserd-v6-test/
 .profile-src/
 .tmp-attach-profile/
+.vision-cache/

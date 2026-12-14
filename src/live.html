@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Browser Live</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --bar:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  .bar { display: flex; gap: 6px; align-items: center; padding: 7px 9px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .bar input { min-width: 0; flex: 1; background:#0d1117; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  button { background:#21262d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 9px; cursor:pointer; font:inherit; white-space:nowrap; }
+  button:hover { border-color:#8b949e; }
+  #status { color:var(--muted); max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #stage { flex:1; min-height:0; display:flex; align-items:flex-start; justify-content:center; overflow:hidden; position:relative; background:#000; padding:6px; }
+  #screen { max-width:100%; max-height:100%; width:auto; height:auto; cursor:crosshair; border:1px solid #222; border-radius:2px; background:#111; }
+  #empty { position:absolute; color:var(--muted); margin-top:40px; }
+  .bottom { display:flex; gap:6px; align-items:center; padding:7px 9px; background:var(--bar); border-top:1px solid var(--line); }
+  .bottom input[type=text] { flex:1; min-width:0; }
+  #hint { color:var(--muted); white-space:nowrap; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <button id="openBtn" title="Launch or reconnect Chrome">Chrome</button>
+    <button id="backBtn" title="Back">←</button>
+    <button id="reloadBtn" title="Reload">⟳</button>
+    <input id="url" placeholder="https://..." spellcheck="false" />
+    <button id="goBtn">Go</button>
+    <span id="status">connecting…</span>
+  </div>
+  <div id="stage">
+    <div id="empty">Loading live Chrome view…</div>
+    <img id="screen" alt="Live Chrome view" />
+  </div>
+  <div class="bottom">
+    <input id="text" type="text" placeholder="Type into the focused element in Chrome…" spellcheck="false" />
+    <button id="sendBtn">Send</button>
+    <label id="enterLabel"><input id="enterChk" type="checkbox" checked> Enter</label>
+    <button id="upBtn" title="Scroll up">↑</button>
+    <button id="downBtn" title="Scroll down">↓</button>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const screen = $('screen');
+  const empty = $('empty');
+  const status = $('status');
+  const url = $('url');
+  const text = $('text');
+  const params = new URLSearchParams(location.search);
+  const token = params.get('token') || '';
+  const headers = () => ({ 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) });
+  const json = async (path, body) => {
+    const res = await fetch(path, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) });
+    const value = await res.text();
+    if (!res.ok) throw new Error(value || String(res.status));
+    return value ? JSON.parse(value) : {};
+  };
+  let inFlight = false;
+  let lastScroll = 0;
+  async function frame() {
+    if (inFlight || document.hidden) return;
+    inFlight = true;
+    try {
+      const res = await fetch(`/v1/screenshot?inline=1&save=0&t=${Date.now()}`, { cache: 'no-store', headers: token ? { authorization: `Bearer ${token}` } : {} });
+      if (!res.ok) throw new Error(await res.text());
+      const blob = await res.blob();
+      const next = URL.createObjectURL(blob);
+      const old = screen.src;
+      screen.src = next;
+      if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+      empty.style.display = 'none';
+      status.textContent = 'live';
+    } catch (error) {
+      empty.style.display = 'block';
+      empty.textContent = String(error.message || error).replace(/^Error:\s*/, '').slice(0, 240);
+      status.textContent = 'offline';
+    } finally {
+      inFlight = false;
+    }
+  }
+  async function state() {
+    try {
+      const res = await fetch('/v1/state', { headers: token ? { authorization: `Bearer ${token}` } : {} });
+      if (!res.ok) return;
+      const value = await res.json();
+      if (value.tab) {
+        status.textContent = `${value.tab.title || 'page'} — ${value.tab.url || ''}`;
+        if (document.activeElement !== url) url.value = value.tab.url || '';
+      }
+    } catch { /* keep frame status */ }
+  }
+  setInterval(frame, 800);
+  setInterval(state, 1600);
+  frame(); state();
+
+  screen.addEventListener('click', (event) => {
+    if (!screen.naturalWidth) return;
+    const rect = screen.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * screen.naturalWidth;
+    const y = ((event.clientY - rect.top) / rect.height) * screen.naturalHeight;
+    json('/v1/click', { x, y }).catch((e) => { status.textContent = e.message.slice(0, 120); });
+  });
+  screen.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const now = Date.now();
+    if (now - lastScroll < 120) return;
+    lastScroll = now;
+    json('/v1/scroll', { dy: event.deltaY }).catch(() => {});
+  }, { passive: false });
+
+  $('openBtn').onclick = () => json('/v1/open', {}).then(() => state());
+  $('backBtn').onclick = () => json('/v1/eval', { script: 'history.back()' }).catch(() => {});
+  $('reloadBtn').onclick = () => json('/v1/eval', { script: 'location.reload()' }).catch(() => {});
+  $('goBtn').onclick = async () => {
+    try { await json('/v1/navigate', { url: url.value.trim() }); await state(); }
+    catch (e) { status.textContent = e.message.slice(0, 160); }
+  };
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('goBtn').click(); });
+  $('sendBtn').onclick = async () => {
+    try {
+      await json('/v1/type', { selector: ':focus', text: text.value, submit: $('enterChk').checked });
+      text.value = '';
+    } catch (e) { status.textContent = e.message.slice(0, 160); }
+  };
+  text.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sendBtn').click(); });
+  $('upBtn').onclick = () => json('/v1/scroll', { dy: -650 }).catch(() => {});
+  $('downBtn').onclick = () => json('/v1/scroll', { dy: 650 }).catch(() => {});
+})();
+</script>
+</body>
+</html>

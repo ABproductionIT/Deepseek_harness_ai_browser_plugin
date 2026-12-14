@@ -9,6 +9,7 @@ import { extensionForMime, imageInfo } from './image-meta.js';
 import { OcrService } from './ocr.js';
 import { collectFrames, collectImages, collectPage } from './parser.js';
 import { ProfileManager } from './profiles.js';
+import { VisionService } from './vision.js';
 import {
   mapLimit,
   rand,
@@ -78,6 +79,7 @@ export class BrowserSession {
     this.profiles = new ProfileManager(config);
     this.chrome = new ChromeController(config);
     this.ocrService = new OcrService(config);
+    this.visionService = new VisionService(config);
     this.tabSessionsDir = path.join(config.dataDir, 'tab-sessions');
     /** @type {Map<string, any>} */
     this.tabs = new Map();
@@ -360,7 +362,11 @@ export class BrowserSession {
     this.activeTabId = tab.id;
     if (url) await this.navigate({ url, tabId: tab.id });
     else await this.#settle(tab);
-    return { tab: await this.#tabInfo(tab), chrome: await this.chrome.status() };
+    return {
+      tab: await this.#tabInfo(tab),
+      chrome: await this.chrome.status(),
+      liveUrl: `http://127.0.0.1:${this.config.port}/live`,
+    };
   }
 
   async navigate({ url, tabId, waitUntil = 'domcontentloaded' } = {}) {
@@ -1035,6 +1041,7 @@ export class BrowserSession {
     quality,
     annotate = false,
     maxMarks = 60,
+    save = true,
   } = {}) {
     const tab = await this.getTab(tabId);
     const type = ['jpeg', 'jpg'].includes(String(format ?? '').toLowerCase()) ? 'jpeg' : 'png';
@@ -1043,12 +1050,14 @@ export class BrowserSession {
       this.config.screenshotsDir,
       `${timestampSlug()}-${safeHost(tab.page.url())}-${tab.id}.${extension}`,
     );
-    const screenshotOptions = { path: file, type };
+    const screenshotOptions = { type };
+    if (save) screenshotOptions.path = file;
     if (type === 'jpeg' && quality !== undefined) {
       screenshotOptions.quality = Math.min(100, Math.max(1, Number(quality) || 90));
     }
     let size = null;
     let annotation = null;
+    let buffer = null;
     try {
       if (selector) {
         const locator = tab.page.locator(selector).first();
@@ -1060,7 +1069,7 @@ export class BrowserSession {
             maxMarks,
           });
         }
-        await locator.screenshot({ ...screenshotOptions, timeout: this.config.defaultTimeoutMs });
+        buffer = await locator.screenshot({ ...screenshotOptions, timeout: this.config.defaultTimeoutMs });
         size = await locator.evaluate((el) => {
           const r = el.getBoundingClientRect();
           return { width: Math.round(r.width), height: Math.round(r.height) };
@@ -1069,7 +1078,7 @@ export class BrowserSession {
         if (annotate) {
           annotation = await this.#annotatePage(tab, { fullPage: Boolean(fullPage), maxMarks });
         }
-        await tab.page.screenshot({ ...screenshotOptions, fullPage: Boolean(fullPage) });
+        buffer = await tab.page.screenshot({ ...screenshotOptions, fullPage: Boolean(fullPage) });
         size = await tab.page.evaluate(() => ({
           width: window.innerWidth,
           height: window.innerHeight,
@@ -1079,11 +1088,11 @@ export class BrowserSession {
     } finally {
       if (annotation) await this.#removeAnnotations(tab);
     }
-    const stat = await fs.stat(file);
+    const stat = save ? await fs.stat(file) : null;
     const result = {
       tabId: tab.id,
-      path: file,
-      bytes: stat.size,
+      path: save ? file : null,
+      bytes: stat ? stat.size : buffer?.length ?? 0,
       fullPage: Boolean(fullPage),
       format: type,
       mimeType: type === 'jpeg' ? 'image/jpeg' : 'image/png',
@@ -1092,7 +1101,9 @@ export class BrowserSession {
       annotated: Boolean(annotation),
       ...(annotation ? { annotations: annotation.marks, annotationCount: annotation.count } : {}),
     };
-    if (inline) result.base64 = (await fs.readFile(file)).toString('base64');
+    if (inline) {
+      result.base64 = (save ? await fs.readFile(file) : buffer).toString('base64');
+    }
     return result;
   }
 
@@ -2138,6 +2149,55 @@ export class BrowserSession {
     };
     if (save) await fs.writeFile(path.join(crawlDir, 'crawl.json'), JSON.stringify(summary, null, 2));
     return summary;
+  }
+
+  /**
+   * Local object detection + scene recognition on a page screenshot, element or
+   * image file. Models are bundled; no cloud calls are made.
+   */
+  async vision({
+    tabId,
+    selector,
+    fullPage = false,
+    imagePath,
+    threshold = 0.35,
+    topk = 8,
+    includeOcr = true,
+    lang,
+  } = {}) {
+    let imageFile;
+    let tab = null;
+    let screenshotPath = null;
+    if (imagePath) {
+      imageFile = path.resolve(String(imagePath));
+      await fs.access(imageFile);
+    } else {
+      tab = await this.getTab(tabId);
+      const shot = await this.screenshot({ tabId: tab.id, selector, fullPage: Boolean(fullPage) });
+      imageFile = shot.path;
+      screenshotPath = shot.path;
+    }
+    const result = await this.visionService.analyze(imageFile, {
+      threshold: Number(threshold ?? 0.35),
+      topk: Number(topk ?? 8),
+    });
+    if (includeOcr) {
+      try {
+        const buffer = await fs.readFile(imageFile);
+        result.ocr = await this.ocrService.recognize(buffer, { lang });
+      } catch (error) {
+        result.warnings = [
+          ...(result.warnings ?? []),
+          { part: 'ocr', error: String(error?.message ?? error) },
+        ];
+      }
+    }
+    return {
+      tabId: tab?.id,
+      imagePath: imageFile,
+      screenshotPath,
+      ...result,
+    };
   }
 
   async shutdown() {

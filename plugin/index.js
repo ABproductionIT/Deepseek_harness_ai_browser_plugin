@@ -257,6 +257,25 @@ export function apply(ctx, rawConfig = {}) {
   });
 
   register({
+    name: 'browser_vision',
+    description:
+      'Local object detection + scene recognition, no cloud. YOLOS-tiny detects COCO objects with boxes; Places365 classifies ' +
+      'the scene/place. Works on the current screenshot, an element screenshot or an imagePath file. Models are bundled. ' +
+      'includeOcr adds Tesseract text.',
+    parameters: params({
+      tabId: { type: 'string' },
+      selector: { type: 'string' },
+      fullPage: { type: 'boolean' },
+      imagePath: { type: 'string' },
+      threshold: { type: 'number', description: 'Object confidence; default 0.35.' },
+      topk: { type: 'integer', description: 'Scene labels; default 8.' },
+      includeOcr: { type: 'boolean', description: 'Include Tesseract text; default true.' },
+      lang: { type: 'string' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/vision', args, exec),
+  });
+
+  register({
     name: 'browser_scrape',
     description:
       'Full page scrape into one directory: raw HTML, DOM, text, readability Markdown, structured parse, frames, shadow roots, ' +

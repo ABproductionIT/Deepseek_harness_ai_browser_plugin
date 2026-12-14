@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "AI Browser",
-    "description": "Real Chrome OSINT browser: scrape/parse any page, crawl sites, download images, OCR, use profiles or attach to an existing Chrome, capture screenshots and captcha prompts."
+    "description": "Real Chrome OSINT browser: scrape/parse any page, crawl sites, local object detection and scene recognition, OCR, images, profiles/attach and screenshots."
   }
 }

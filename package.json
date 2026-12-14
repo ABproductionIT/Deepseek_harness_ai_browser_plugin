@@ -1,6 +1,6 @@
 {
   "name": "@aibrowser/browserd",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Chrome-based OSINT browser: full page scraping/parsing, crawl, images, OCR, REST + MCP + DeepSeek Harness plugin",
@@ -24,8 +24,11 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/hye": "^1.0.0",
     "@tesseract.js-data/rus": "^1.0.0",
+    "@xenova/transformers": "2.17.2",
     "linkedom": "^0.18.15",
+    "onnxruntime-web": "1.14.0",
     "playwright-core": "^1.66.0",
+    "sharp": "0.32.6",
     "tesseract.js": "^7.0.0",
     "turndown": "^7.2.5",
     "zod": "^4.6.7"

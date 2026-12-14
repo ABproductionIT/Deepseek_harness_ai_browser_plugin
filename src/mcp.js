@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '0.5.0' },
+    { name: 'aibrowser', version: '0.6.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -103,6 +103,28 @@ export function createMcpServer(client, config) {
       },
     },
     wrap(async (args) => json(await call('POST', '/v1/captcha', args))),
+  );
+
+  server.registerTool(
+    'browser_vision',
+    {
+      title: 'Local vision',
+      description:
+        'Local object detection + scene recognition, no cloud. YOLOS-tiny detects COCO objects with boxes; ' +
+        'Places365 classifies the scene/place. Works on the current screenshot, an element screenshot or an imagePath file. ' +
+        'Models are bundled. includeOcr adds Tesseract text.',
+      inputSchema: {
+        tabId: z.string().optional(),
+        selector: z.string().optional(),
+        fullPage: z.boolean().optional(),
+        imagePath: z.string().optional(),
+        threshold: z.number().min(0.05).max(0.95).optional().describe('Object confidence; default 0.35.'),
+        topk: z.number().int().min(1).max(20).optional().describe('Scene labels; default 8.'),
+        includeOcr: z.boolean().optional().describe('Include Tesseract text; default true.'),
+        lang: z.string().optional(),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/vision', args))),
   );
 
   server.registerTool(

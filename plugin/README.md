@@ -1,7 +1,7 @@
 # @aibrowser/dsh-browser
 
 Устанавливаемый bundle-плагин DeepSeek Harness для сервиса `AI_BROWSER`. Host-часть регистрирует
-26 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
+27 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
 
 Bundle не имеет собственных npm-зависимостей: `plugin/index.js` вызывает локальный REST и при
 необходимости запускает `bin/browserd.js` из корня checkout.
@@ -46,10 +46,17 @@ Bundle объявляет `dsh.bundle.patch` → `cordis.patch.yml`; слой в
 | `token` | — | Bearer-токен |
 | `timeoutMs` | `180000` | таймаут одного вызова |
 
+## Правая панель DSH
+
+Пакет включает встроенную вкладку **Browser** в правой Sidebar (область Terminal). Откройте её и
+введите `http://127.0.0.1:9333/live`: live-view реального Chrome, клики, прокрутка, адресная строка
+и ввод текста. `browser_open` возвращает `liveUrl`. Если вкладка не появилась — перезагрузите DSH.
+
 ## Инструменты
 
 `browser_open`, `browser_navigate`, `browser_search`, `browser_captcha`, `browser_scrape`,
 `browser_crawl`, `browser_attach`, `browser_profiles`, `browser_sessions`, `browser_ocr`,
+`browser_vision`,
 `browser_snapshot`, `browser_source`, `browser_parse`, `browser_images`, `browser_download_image`,
 `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_screenshot`,
 `browser_tabs`, `browser_close`, `browser_eval`, `browser_network`, `browser_console`,

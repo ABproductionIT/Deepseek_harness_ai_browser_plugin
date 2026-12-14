@@ -1,12 +1,13 @@
 # AI Browser — установка и подключение к DeepSeek Harness
 
 Этот архив — **полностью готовый AI Browser**: настоящий Chrome, REST API, MCP и плагин для
-DeepSeek Harness. Внутри уже лежат `node_modules`, поэтому для запуска не нужен `npm install`
-(нужен только Node.js ≥ 20.11 и установленный Google Chrome / Chromium).
+DeepSeek Harness. Внутри уже лежат `node_modules` (включая `@xenova/transformers`, `onnxruntime-web`,
+`sharp` и языковые данные Tesseract) и `models/` (YOLOS-tiny + Places365 ResNet18), поэтому для
+запуска не нужен `npm install` (нужен только Node.js ≥ 20.11 и установленный Google Chrome / Chromium).
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.5.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.6.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -20,15 +21,15 @@ DeepSeek Harness. Внутри уже лежат `node_modules`, поэтому 
 | `scripts/install-dsh-plugin.mjs` | Ручная установка плагина в профиль DSH (без Plugin Manager) |
 | `install.mjs` | Мастер установки: проверки + установка плагина + подсказки |
 | `README.md` | Полное описание: API, MCP, инструменты, настройка, безопасность |
-| `test/` | E2E, MCP, human-mouse, captcha-demo |
+| `test/` | E2E, MCP, human-mouse, captcha-demo, scrape, vision |
 
 ---
 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.5.0.tar.gz
-cd ai-browser-0.5.0
+tar -xzf ai-browser-0.6.0.tar.gz
+cd ai-browser-0.6.0
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -105,7 +106,7 @@ node install.mjs --profile web --endpoint http://127.0.0.1:9333 --start
 затем повторите команду.
 
 После установки перезапустите `dsh web` (или дождитесь HMR) и откройте новую сессию. В списке
-инструментов должны появиться 26 `browser_*`; проверьте:
+инструментов должны появиться 27 `browser_*`; проверьте:
 
 ```text
 browser_tabs
@@ -116,7 +117,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.5.0/plugin" }
+plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.0/plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -196,7 +197,7 @@ CHROME_PATH="/путь/к/chrome" node bin/browserd.js --chrome "/путь/к/ch
 
 Основные инструменты: `browser_open`, `browser_navigate`, `browser_search`,
 `browser_snapshot`, `browser_source`, `browser_parse`, `browser_scrape`, `browser_crawl`,
-`browser_images`, `browser_download_image`, `browser_ocr`, `browser_attach`, `browser_profiles`,
+`browser_images`, `browser_download_image`, `browser_ocr`, `browser_vision`, `browser_attach`, `browser_profiles`,
 `browser_sessions`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`,
 `browser_screenshot`, `browser_tabs`, `browser_close`, `browser_eval`, `browser_network`,
 `browser_console`, `browser_wait`, `browser_captcha`.
@@ -216,6 +217,9 @@ browser_images { "download": true, "maxDownloads": 20, "minWidth": 400 }
 browser_download_image { "index": 0 }
 browser_screenshot { "format": "jpeg", "quality": 85, "annotate": true }
 browser_ocr    { "lang": "eng+rus+hye" }
+browser_vision { "imagePath": "/path/photo.jpg", "includeOcr": true }
+# в ответе browser_open есть liveUrl для правой панели Browser
+
 browser_scrape { "url": "https://example.com", "scrollToLoad": true, "downloadImages": true }
 browser_crawl  { "url": "https://example.com", "maxPages": 20, "maxDepth": 2, "sameDomain": true }
 browser_profiles { "action": "import", "name": "osint", "sourceDir": "/path/to/chrome-profile" }
@@ -230,9 +234,19 @@ browser_attach { "action": "attach", "port": 9222 }
 JSON (meta/OG, заголовки, ссылки, таблицы, формы, JSON-LD, shadow DOM, текст). `browser_images`
 перечисляет `img` и CSS background-image, а с `download:true` скачивает их в `images/` через
 cookies/Referer страницы. `browser_download_image` сохраняет одну картинку по индексу, URL или
-селектору. `browser_ocr` распознаёт текст (Tesseract: eng/rus/hye уже внутри), `browser_screenshot`
+селектору. `browser_ocr` распознаёт текст (Tesseract: eng/rus/hye уже внутри), `browser_vision` локально находит объекты (YOLOS) и сцену (Places365) и по умолчанию добавляет OCR, `browser_screenshot`
 умеет `annotate:true` с нумерованными метками. `browser_attach` и `browser_profiles` — для работы
-с реальными профилями/логинами без привязки к Google-аккаунту. REST и MCP описаны в
+с реальными профилями/логинами без привязки к Google-аккаунту.
+
+### AI Browser в правой панели DSH
+
+Плагин включает встроенную вкладку **Browser** в правой Sidebar (там же, где Terminal). Откройте её
+и введите `http://127.0.0.1:9333/live` (или порт вашего browserd). Live-view показывает кадры
+реального Chrome и передаёт клики, прокрутку, адрес и ввод текста в сфокусированный элемент;
+ссылка на `/live` из чата открывается в этой же панели. Если вкладка не появилась — перезагрузите
+DSH Web. В текущей машине endpoint — `http://127.0.0.1:9345/live`.
+
+REST и MCP описаны в
 `README.md`; MCP можно подключить и без плагина:
 
 ```yaml
@@ -243,7 +257,7 @@ cookies/Referer страницы. `browser_download_image` сохраняет о
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.5.0/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.0/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -301,6 +315,7 @@ node test/human-mouse.mjs
 node test/captcha-demo.mjs
 node test/parse-images.mjs
 node test/scrape.mjs
+node test/vision.mjs
 ```
 
 Полезные сообщения:
@@ -335,7 +350,7 @@ node test/scrape.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.5.0/
+ai-browser-0.6.0/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки
@@ -345,7 +360,7 @@ ai-browser-0.5.0/
 ├── src/                      ← Chrome, session, human mouse, captcha, API, MCP
 ├── plugin/                   ← bundle @aibrowser/dsh-browser
 ├── scripts/                  ← ручная установка в DSH
-└── test/                     ← проверки (e2e, MCP, mouse, captcha, parse, scrape)
+└── test/                     ← проверки (e2e, MCP, mouse, captcha, parse, scrape, vision)
 ```
 
 Всё, что нужно для запуска и установки, находится внутри архива. Chrome и Node.js —

@@ -5,7 +5,7 @@
 
 1. **REST API** — `http://127.0.0.1:9333/v1/*`
 2. **MCP** — stdio (`bin/mcp-stdio.js`) и Streamable HTTP (`/mcp`)
-3. **Нативный tool-плагин DSH** — 26 инструментов `browser_*` прямо в DeepSeek Harness
+3. **Нативный tool-плагин DSH** — 27 инструментов `browser_*` прямо в DeepSeek Harness
 
 Главное: любая открытая страница доступна целиком — оригинальный HTML ответа, текущий DOM,
 видимый текст, скриншот, сетевой лог и консоль. Поиск в Google выполняется через настоящий
@@ -103,6 +103,7 @@ cookies. При следующем старте сервис подключае�
 | `browser_profiles` | Управление Chrome user-data-dir: list/current/create/use/import/remove |
 | `browser_sessions` | Сохранить/восстановить набор вкладок |
 | `browser_ocr` | OCR скриншота, элемента или файла (Tesseract, eng/rus/hye из коробки) |
+| `browser_vision` | Локальное зрение: YOLOS object detection (боксы) + Places365 сцена + OCR по умолчанию |
 | `browser_snapshot` | Видимые интерактивные элементы со стабильными `ref` + текст страницы |
 | `browser_source` | Полный `html` / `dom` / `text`, сохраняет файл на диск |
 | `browser_parse` | Структурный парсинг: meta/OG, заголовки, ссылки, таблицы, формы, JSON-LD, текст |
@@ -144,6 +145,17 @@ MIME, байты и размеры (PNG/JPEG/GIF/WebP/SVG/ICO). Data-URL и blob
 `browser_ocr` распознаёт текст с текущего экрана, элемента (`selector`) или локального файла
 (`imagePath`), возвращает строки с координатами. Tesseract + языки eng/rus/hye уже в
 зависимостях, дополнительный язык подхватывается из `@tesseract.js-data/<code>`.
+
+`browser_vision` — локальное зрение без облака: YOLOS-tiny находит объекты COCO (person, car, bus,
+chair, table, laptop, bottle, …) с confidence и pixel-боксами; Places365-ResNet18 определяет сцену
+(`street`, `coffee shop`, `restaurant patio`, `forest`, `beach`, `office`, …). По умолчанию в ответ
+входит и OCR. Модели лежат в `models/` и работают полностью локально (ONNX/WASM); интернет для
+инференса не нужен. Для скриншота/элемента или `imagePath`:
+
+```json
+browser_vision { "tabId": "t1", "threshold": 0.35, "topk": 8 }
+browser_vision { "imagePath": "/path/photo.jpg", "includeOcr": true }
+```
 
 `browser_attach` подключается к любому Chrome, запущенному с remote debugging, например
 `--remote-debugging-port=9222`; `detach` не закрывает чужой браузер. `browser_profiles` управляет
@@ -236,7 +248,7 @@ plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТ
         url: http://127.0.0.1:9333/mcp
 ```
 
-MCP-сервер отдаёт те же 26 инструментов и три ресурса:
+MCP-сервер отдаёт те же 27 инструментов и три ресурса:
 
 - `browser://current/source` — HTML активной вкладки
 - `browser://current/text` — видимый текст
@@ -259,7 +271,7 @@ node test/mcp-client.mjs
 
 | Метод | Путь | Тело / параметры |
 |---|---|---|
-| GET | `/healthz` | лёгкий health-check |
+| GET | `/healthz` | статус, версия, CDP-порт, `live` URL |
 | GET | `/v1/health` | состояние Chrome, вкладок, пути |
 | POST | `/v1/open` | `{url?, newTab?}` |
 | POST | `/v1/navigate` | `{url, tabId?, waitUntil?}` |
@@ -280,12 +292,14 @@ node test/mcp-client.mjs
 | GET/POST | `/v1/images` | `maxImages?`, `download?`, `maxDownloads?`, `minWidth?`, `minHeight?`, `includeBackground?` |
 | POST | `/v1/download-image` | `{url?\|index?\|selector?, name?, tabId?}` |
 | GET/POST | `/v1/ocr` | `{tabId?, selector?, fullPage?, imagePath?, lang?, psm?}` |
+| GET/POST | `/v1/vision` | `{tabId?/selector?/imagePath?, threshold?, topk?, includeOcr?}` |
 | GET/POST | `/v1/attach` | `{action: attach\|detach\|status, cdpUrl?\|host?+port?}` |
 | GET/POST | `/v1/profiles` | `{action: list\|current\|create\|use\|import\|remove, name?, sourceDir?}` |
 | GET/POST | `/v1/sessions` | `{action: save\|list\|restore\|delete, name?, replace?}` |
 | GET | `/v1/state` | `tabId?` — URL, readyState, scroll |
 | POST | `/v1/screenshot` | `{fullPage?, selector?, inline?, format?, quality?}` |
 | GET | `/v1/network` | `limit?`, `filter?`, `includeStatic?`, `includeBodies?` |
+| GET | `/live` | Live-view Chrome для встраивания в Sidebar Browser (`/v1/screenshot?inline=1&save=0`) |
 | GET | `/v1/console` | `limit?` |
 | GET | `/v1/cookies` | `tabId?`, `urls?` |
 | POST | `/v1/cookies` | `{cookies:[...]}` |
@@ -430,7 +444,8 @@ node bin/browserd.js [options]
 `BROWSERD_SCREENSHOTS_DIR`, `BROWSERD_DOWNLOADS_DIR`, `BROWSERD_IMAGES_DIR`,
 `BROWSERD_SCRAPES_DIR`, `BROWSERD_MAX_IMAGE_BYTES`, `BROWSERD_TOKEN`,
 `BROWSERD_CAPTURE_NETWORK_BODIES`, `BROWSERD_MAX_NETWORK_BODY_BYTES`,
-`BROWSERD_MAX_NETWORK_BODY_CHARS`, `BROWSERD_OCR_LANG`, `BROWSERD_CDP_HOST`,
+`BROWSERD_MAX_NETWORK_BODY_CHARS`, `BROWSERD_OCR_LANG`, `BROWSERD_MODELS_DIR`,
+`BROWSERD_CDP_HOST`,
 `BROWSERD_HEADLESS=1`, `BROWSERD_SANDBOX=on|off`, `BROWSERD_TIMEOUT_MS`,
 `BROWSERD_NAV_TIMEOUT_MS`, `CHROME_PATH`, `DISPLAY`.
 
@@ -451,6 +466,34 @@ downloads/                 прочие скачанные файлы
 
 ---
 
+## AI Browser прямо в DSH (правая панель, где Terminal)
+
+Плагин включает встроенную вкладку **Browser** в правой Sidebar DSH. В ней открывается
+`http://127.0.0.1:<port>/live` — live-view реального Chrome:
+
+- кадры приходят из Chrome по CDP (без облака и без внешних сервисов);
+- клик по картинке отправляет человеческий клик в Chrome;
+- колесо мыши/кнопки ↑↓ прокручивают страницу;
+- адресная строка открывает URL, кнопки Back/Reload работают;
+- поле ввода печатает текст в **сфокусированный** элемент Chrome (`:focus`);
+- отдельно доступны `browser_scrape`, `browser_vision`, `browser_ocr` для данных.
+
+Включение вкладки:
+
+```yaml
+# ~/.dsh/profiles/web/cordis.patch.yml
+- id: ui-sidebar-browser
+  name: "@deepseek-ai/dsh-client-ui-sidebar-browser"
+  disabled: false
+```
+
+`plugin/cordis.patch.yml` AI Browser bundle уже содержит это включение. Откройте вкладку
+**Browser** в правой панели и введите `http://127.0.0.1:9333/live` (для live-сервиса на 9345 —
+`http://127.0.0.1:9345/live`). Если вкладка не появилась после установки — перезагрузите DSH Web.
+
+Ссылка на live-view в чате открывается в этой же панели (настройка ссылок по умолчанию —
+In-App Sidebar).
+
 ## MCP/DSH: как это устроено
 
 - `bin/browserd.js` — единственный владелец Chrome. Держит CDP-подключение, вкладки, сетевые
@@ -459,13 +502,15 @@ downloads/                 прочие скачанные файлы
   при первом вызове. Поэтому MCP discovery/probe не запускает Chrome и не тормозит старт DSH.
 - `plugin/` — устанавливаемый bundle `@aibrowser/dsh-browser`: манифест с `dsh.bundle.patch`,
   слой `cordis.patch.yml`, локализованные meta-данные и иконка. `plugin/index.js` регистрирует
-  26 инструментов на `ctx.tools` и поднимает `browserd` при необходимости.
+  27 инструментов на `ctx.tools` и поднимает `browserd` при необходимости.
 - `src/session.js` — вся логика страниц: source, snapshot, parse/images, refs, клики/ввод, поиск,
   сеть, консоль, скриншоты.
 - `src/parser.js` — сбор метаданных, ссылок, таблиц, форм, JSON-LD, текста и картинок из DOM.
 - `src/image-meta.js` — определение MIME и размеров PNG/JPEG/GIF/WebP/SVG без зависимостей.
 - `src/content.js` — Readability + Markdown (turndown) для статей и полного текста.
 - `src/ocr.js` — Tesseract.js с локальными языковыми данными eng/rus/hye.
+- `src/vision.js` — YOLOS-tiny object detection и Places365 scene recognition на локальных ONNX.
+- `models/` — YOLOS-tiny и Places365 ResNet18 + метки сцен (локальный инференс).
 - `src/profiles.js` — generic Chrome user-data-dir: импорт, кэш-фильтр, активный профиль.
 - `src/chrome.js` — запуск настоящего Chrome, CDP, sandbox-детект, stealth, повторное
   подключение к уже запущенному окну.
@@ -516,6 +561,7 @@ node test/human-mouse.mjs  # траектория мыши: mousemove-событ
 node test/captcha-demo.mjs # reCAPTCHA v2 demo: детект и клик по чекбоксу
 node test/parse-images.mjs # парсинг, список/скачивание картинок, JPEG-скриншот
 node test/scrape.mjs       # scrape-пакет, shadow/iframe, network bodies, annotate, OCR, crawl
+node test/vision.mjs       # локальные YOLOS objects + Places365 scene + OCR
 
 # Например, для экземпляра на другом порту:
 BROWSERD_PORT=9345 node test/human-mouse.mjs

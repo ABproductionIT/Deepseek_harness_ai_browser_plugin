@@ -5,3 +5,9 @@
       config:
         endpoint: http://127.0.0.1:9333
         autoStart: true
+
+# The AI Browser is viewed in the harness right Sidebar (same area as Terminal).
+# This enables DSH's shipped Browser tab type; open the live view URL in it.
+- id: ui-sidebar-browser
+  name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
+  disabled: false
