@@ -23,6 +23,8 @@ GitHub: <https://github.com/ABproductionIT/Deepseek_harness_ai_browser_plugin>
 
 `pnpm` поставит зависимости, `models/` и исходники уже в корневом пакете; отдельно скачивать
 YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chromium и `pnpm` в `PATH`.
+При первой установке из git DSH/pnpm может попросить разрешить build-скрипты `sharp`,
+`tesseract.js` и `protobufjs` — это штатная защита pnpm, нажми **Allow these scripts and retry**.
 Поведение при закрытии: `browser_shutdown` закрывает вкладку AI Browser в DSH и Chrome;
 `browser_close` — только одну вкладку Chrome.
 

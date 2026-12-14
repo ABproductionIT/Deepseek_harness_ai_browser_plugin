@@ -212,6 +212,11 @@ dsh plugin --profile web add github:ABproductionIT/Deepseek_harness_ai_browser_p
 исходники `browserd` уже внутри корневого пакета, поэтому после `pnpm install` ничего
 дополнительно скачивать не нужно. Chrome/Chromium и Node.js ≥ 20.11 требуются на машине.
 
+При первой git-установке pnpm может показать запрос на build-скрипты `sharp`, `tesseract.js`
+и `protobufjs`. Это штатная защита pnpm (DSH покажет **Allow these scripts and retry**). Нажми
+Allow один раз — после этого все зависимости, локальное зрение и OCR готовы без ручной установки.
+Install из npm-архива с уже готовым `node_modules` этот шаг не требует.
+
 Локальная установка без GitHub тоже остаётся: `target` может быть абсолютным путём к корню
 репозитория (или к каталогу `plugin/` для старого локального варианта). Способ через
 `scripts/install-dsh-plugin.mjs` — ручной fallback для профилей без Plugin Manager. Не включай
