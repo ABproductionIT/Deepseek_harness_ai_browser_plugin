@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,12 @@ export const inject = ['tools'];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..');
+let PACKAGE_VERSION = '';
+try {
+  PACKAGE_VERSION = JSON.parse(fs.readFileSync(path.join(DEFAULT_ROOT, 'package.json'), 'utf8')).version || '';
+} catch {
+  /* an external bundle may not expose its package.json */
+}
 
 /**
  * Normalize the profile entry's config. Every field is optional; the service is
@@ -84,13 +90,71 @@ function spawnBrowserd(config) {
   fs.closeSync(logFd);
 }
 
+function isBrowserdProcess(pid) {
+  const value = Number(pid);
+  if (!Number.isInteger(value) || value <= 1) return false;
+  try {
+    const cmdline = fs.readFileSync(`/proc/${value}/cmdline`, 'utf8').replace(/\0/g, ' ');
+    if (/browserd/i.test(cmdline)) return true;
+  } catch {
+    /* /proc is Linux-only */
+  }
+  try {
+    const command = execFileSync('ps', ['-p', String(value), '-o', 'command='], {
+      encoding: 'utf8',
+      timeout: 1500,
+    });
+    return /browserd/i.test(command);
+  } catch {
+    return false;
+  }
+}
+
 async function ensureServer(config) {
   const state = servers.get(config.endpoint) ?? { checkedAt: 0, starting: null };
   servers.set(config.endpoint, state);
   if (Date.now() - state.checkedAt < 5_000) return;
-  if (await health(config)) {
-    state.checkedAt = Date.now();
-    return;
+  const current = await health(config);
+  if (current) {
+    if (!PACKAGE_VERSION || !current.version || current.version === PACKAGE_VERSION) {
+      state.checkedAt = Date.now();
+      return;
+    }
+    // A new plugin can need endpoints that an older browserd does not have
+    // (/v1/panel/open). Restart only a service we can positively identify as
+    // browserd; never kill an arbitrary PID reported from another namespace.
+    if (!config.autoStart || !localEndpoint(config) || !isBrowserdProcess(current.pid)) {
+      state.checkedAt = Date.now();
+      return;
+    }
+    await fetch(`${config.endpoint}/v1/shutdown`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => {});
+    try {
+      process.kill(Number(current.pid), 'SIGTERM');
+    } catch {
+      /* the process may be gone */
+    }
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      if (!(await health(config))) break;
+    }
+    const alive = await health(config);
+    if (alive && isBrowserdProcess(alive.pid)) {
+      try {
+        process.kill(Number(alive.pid), 'SIGKILL');
+      } catch {
+        /* let the spawn surface the port conflict */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    if (await health(config)) {
+      // Could not stop the old instance; using it is safer than breaking tools.
+      state.checkedAt = Date.now();
+      return;
+    }
   }
   if (!config.autoStart || !localEndpoint(config)) {
     throw new Error(`browserd is not reachable at ${config.endpoint} (autoStart=${config.autoStart})`);
