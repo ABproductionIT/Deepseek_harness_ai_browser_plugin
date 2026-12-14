@@ -70,7 +70,7 @@
     if (inFlight || document.hidden) return;
     inFlight = true;
     try {
-      const res = await fetch(`/v1/screenshot?inline=1&save=0&t=${Date.now()}`, { cache: 'no-store', headers: token ? { authorization: `Bearer ${token}` } : {} });
+      const res = await fetch(`/v1/screenshot?inline=1&save=0&format=jpeg&quality=70&t=${Date.now()}`, { cache: 'no-store', headers: token ? { authorization: `Bearer ${token}` } : {} });
       if (!res.ok) throw new Error(await res.text());
       const blob = await res.blob();
       const next = URL.createObjectURL(blob);
@@ -98,7 +98,7 @@
       }
     } catch { /* keep frame status */ }
   }
-  setInterval(frame, 800);
+  setInterval(frame, 300);
   setInterval(state, 1600);
   frame(); state();
 
@@ -115,14 +115,14 @@
     const rect = screen.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * screen.naturalWidth;
     const y = ((event.clientY - rect.top) / rect.height) * screen.naturalHeight;
-    json('/v1/click', { x, y }).catch((e) => { status.textContent = e.message.slice(0, 120); });
+    json('/v1/click', { x, y, direct: true, fast: true }).catch((e) => { status.textContent = e.message.slice(0, 120); });
   });
   screen.addEventListener('wheel', (event) => {
     event.preventDefault();
     const now = Date.now();
     if (now - lastScroll < 120) return;
     lastScroll = now;
-    json('/v1/scroll', { dy: event.deltaY }).catch(() => {});
+    json('/v1/scroll', { dy: event.deltaY, fast: true }).catch(() => {});
   }, { passive: false });
 
   $('openBtn').onclick = () => json('/v1/open', {}).then(() => state());
@@ -141,8 +141,8 @@
     } catch (e) { status.textContent = e.message.slice(0, 160); }
   };
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sendBtn').click(); });
-  $('upBtn').onclick = () => json('/v1/scroll', { dy: -650 }).catch(() => {});
-  $('downBtn').onclick = () => json('/v1/scroll', { dy: 650 }).catch(() => {});
+  $('upBtn').onclick = () => json('/v1/scroll', { dy: -650, fast: true }).catch(() => {});
+  $('downBtn').onclick = () => json('/v1/scroll', { dy: 650, fast: true }).catch(() => {});
   $('popBtn').onclick = () => {
     // User-initiated only: the AI Browser panel stays in the Sidebar by default.
     window.open(location.href, '_blank', 'noopener,noreferrer');

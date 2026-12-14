@@ -106,7 +106,11 @@ export class BrowserSession {
     if (!context) throw new Error('Chrome context is unavailable');
     if (!this.contexts.has(context)) {
       this.contexts.set(context, true);
-      context.on('page', (page) => this.#adopt(page));
+      context.on('page', (page) => {
+        const tab = this.#adopt(page);
+        // Clicking target=_blank in the live panel should show the new page.
+        this.activeTabId = tab.id;
+      });
     }
     for (const page of context.pages()) this.#adopt(page);
     if (this.tabs.size === 0) {
@@ -446,14 +450,15 @@ export class BrowserSession {
     return { navigated: before !== tab.url, url: tab.url };
   }
 
-  async click({ tabId, ref, selector, text, x, y, button = 'left', clickCount = 1, timeout } = {}) {
+  async click({ tabId, ref, selector, text, x, y, button = 'left', clickCount = 1, timeout, direct = false, fast = false } = {}) {
     const tab = await this.getTab(tabId);
     const page = tab.page;
     const beforeUrl = page.url();
     const limit = Number(timeout ?? this.config.defaultTimeoutMs);
     let expectNavigation = false;
     if (x != null && y != null) {
-      await tab.humanMouse.clickPoint(Number(x), Number(y), { button, clickCount });
+      if (direct) await page.mouse.click(Number(x), Number(y), { button, clickCount });
+      else await tab.humanMouse.clickPoint(Number(x), Number(y), { button, clickCount });
     } else {
       const locator = this.#locator(tab, { ref, selector, text });
       await locator.waitFor({ state: 'visible', timeout: limit });
@@ -476,6 +481,12 @@ export class BrowserSession {
       const px = box.x + box.width * rand(0.28, 0.72);
       const py = box.y + box.height * rand(0.28, 0.72);
       await tab.humanMouse.clickPoint(px, py, { button, clickCount });
+    }
+    if (fast) {
+      await sleep(rand(20, 60));
+      tab.lastActionAt = Date.now();
+      tab.url = page.url();
+      return { tab: await this.#tabInfo(tab), navigated: false, url: tab.url, clicked: true, fast: true };
     }
     await sleep(rand(120, 320));
     const after = await this.#afterAction(tab, expectNavigation, beforeUrl);
@@ -561,9 +572,14 @@ export class BrowserSession {
     return { tab: await this.#tabInfo(tab), navigated, url: tab.url };
   }
 
-  async scroll({ tabId, dy = 600, dx = 0, smooth = false } = {}) {
+  async scroll({ tabId, dy = 600, dx = 0, smooth = false, fast = false } = {}) {
     const tab = await this.getTab(tabId);
     const page = tab.page;
+    if (fast) {
+      await page.mouse.wheel(Number(dx), Number(dy));
+      tab.lastActionAt = Date.now();
+      return { tab: await this.#tabInfo(tab), scroll: { x: 0, y: 0 }, fast: true };
+    }
     if (smooth) {
       await tab.humanMouse.wheel(Number(dx) / 3, Number(dy) / 3);
       await tab.humanMouse.wheel(Number(dx) / 3, Number(dy) / 3);
