@@ -92,6 +92,20 @@ export class BrowserSession {
     this.startedAt = new Date().toISOString();
     this.refCounter = 0;
     this.captcha = new CaptchaManager(this);
+    this.agentInFlight = 0;
+    this.lastAgentActivityAt = 0;
+  }
+
+  /** Mark a browser request made by the agent (not by the live panel). */
+  markAgentActivity(delta = 1) {
+    this.lastAgentActivityAt = Date.now();
+    if (delta > 0) this.agentInFlight += delta;
+    else this.agentInFlight = Math.max(0, this.agentInFlight + delta);
+  }
+
+  /** Whether the AI is currently driving the browser (or just finished). */
+  isAgentActive() {
+    return this.agentInFlight > 0 || Date.now() - this.lastAgentActivityAt < 6000;
   }
 
   #context() {

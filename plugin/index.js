@@ -19,7 +19,7 @@ function normalizeConfig(raw = {}) {
   return {
     endpoint,
     autoStart: raw.autoStart !== false,
-    headless: raw.headless === true,
+    headless: raw.headless !== false,
     chromePath: raw.chromePath ? String(raw.chromePath) : undefined,
     profileDir: raw.profileDir ? String(raw.profileDir) : undefined,
     dataDir: raw.dataDir ? String(raw.dataDir) : undefined,

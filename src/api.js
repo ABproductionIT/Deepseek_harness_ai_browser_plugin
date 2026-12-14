@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.6.4',
+          version: '0.6.5',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -150,6 +150,23 @@ export function createApiServer(session, config) {
 
       const body = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '') ? await readBody(req) : undefined;
       const params = { ...query, ...(body ?? {}) };
+
+      // Requests from the live panel carry this header. Everything else on /v1
+      // is agent/automation activity and lets the panel show "Take control".
+      const fromLivePanel =
+        req.headers['x-aibrowser-panel'] === '1' ||
+        /\/live(?:\?|$)/.test(String(req.headers.referer ?? ''));
+      if (pathname.startsWith('/v1/') && !fromLivePanel) {
+        session.markAgentActivity(1);
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          session.markAgentActivity(-1);
+        };
+        res.once('finish', release);
+        res.once('close', release);
+      }
 
       if (pathname === '/v1/health' && req.method === 'GET') {
         sendJson(res, 200, {
@@ -192,7 +209,9 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/state' && req.method === 'GET') {
-        sendJson(res, 200, await session.state({ tabId: params.tabId }));
+        const state = await session.state({ tabId: params.tabId });
+        state.agentActive = session.isAgentActive();
+        sendJson(res, 200, state);
         return;
       }
 

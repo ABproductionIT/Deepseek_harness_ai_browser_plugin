@@ -5,6 +5,9 @@
       config:
         endpoint: http://127.0.0.1:9333
         autoStart: true
+        # Chrome runs behind the DSH panel; no external Chrome window/tab.
+        # Set false if you explicitly want to see the real Chrome window.
+        headless: true
 
 # The built-in iframe Browser is disabled; our client plugin registers an
 # extension tab type under kind "browser" that shows /live inside the same

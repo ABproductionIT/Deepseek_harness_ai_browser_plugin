@@ -1,6 +1,6 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "description": "Real Chrome OSINT browser for DeepSeek Harness: scraping/crawling, local object/scene vision, OCR, images, profiles/attach and captcha.",
   "type": "module",

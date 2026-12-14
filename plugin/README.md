@@ -38,7 +38,7 @@ Bundle объявляет `dsh.bundle.patch` → `cordis.patch.yml`; слой в
 |---|---|---|
 | `endpoint` | из patch (`9333`) | адрес `browserd` |
 | `autoStart` | `true` | запускать `browserd`, если он не отвечает |
-| `headless` | `false` | запускать Chrome без окна |
+| `headless` | `true` | запускать Chrome без окна (в DSH-панели; `false` — показать Chrome) |
 | `chromePath` | системный | путь к Chrome |
 | `profileDir` | `.browserd/chrome-profile` | постоянный профиль |
 | `dataDir` | `.browserd` | логи/pid |
@@ -51,8 +51,9 @@ Bundle объявляет `dsh.bundle.patch` → `cordis.patch.yml`; слой в
 Пакет содержит client-плагин: он регистрирует вкладку **AI Browser** в правой Sidebar (kind
 `browser`) и отключает штатный iframe-браузер DSH. Пункт AI Browser всегда есть в guide; отдельное
 окно автоматически не открывается. Ссылки из чата открываются в AI Browser и навигируют реальный
-Chrome через `/live`, а не внешний iframe. Внутри live-view: адресная строка, Back/Forward/Reload,
-клики, колесо и прямой ввод с клавиатуры (кликни по странице и печатай). Кнопка ↗ открывает панель
+Chrome через `/live`, а не внешний iframe. Chrome по умолчанию headless — внешнее окно/вкладка не
+открываются. Внутри live-view: адресная строка, Back/Forward/Reload, Take control (когда AI
+управляет) / Release control, клики, колесо и прямой ввод с клавиатуры. Кнопка ↗ открывает панель
 в новом окне только по клику. `browser_open` возвращает `liveUrl`.
 
 ## Инструменты

@@ -1,6 +1,6 @@
 # AI Browser — полноценный scraping/OSINT на реальном Chrome для DeepSeek Harness
 
-Локальный браузерный сервис на базе **реального Google Chrome** (не headless-эмулятор) с тремя
+Локальный браузерный сервис на базе **реального Google Chrome** (headful или headless; в DSH-панели по умолчанию без отдельного окна) с тремя
 входами:
 
 1. **REST API** — `http://127.0.0.1:9333/v1/*`
@@ -207,7 +207,7 @@ plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТ
   config:
     endpoint: http://127.0.0.1:9333   # где слушает browserd
     autoStart: true                   # поднять browserd, если он не запущен
-    headless: false                   # true = без окна (сильнее палится)
+    headless: true                    # в DSH-панели без окна; false — показать Chrome
     chromePath: /usr/bin/google-chrome
     profileDir: /path/to/chrome-profile
     dataDir: /path/to/.browserd
@@ -390,7 +390,8 @@ curl -s -X POST http://127.0.0.1:9333/v1/captcha/wait \
 
 Что делает сервис:
 
-1. **Настоящий Chrome**, а не Chromium/headless. Окно видимо на `DISPLAY=:0`, размеры и
+1. **Настоящий Chrome**, а не эмулятор. В DSH-панели он по умолчанию headless (окно не показывается);
+   при `headless: false` окно видимо на `DISPLAY=:0`. Размеры и
    `outerWidth/outerHeight` как у обычного окна.
 2. **Постоянный профиль** `.browserd/chrome-profile`: cookies, история, localStorage, сессии.
    Google видит вернувшегося пользователя, а не чистый контейнер.
@@ -477,6 +478,11 @@ AI Browser — это **собственная вкладка правой Sideb
   HTTP(S)-ссылке из чата;
 - ссылки из чата открываются **в AI Browser**, который через live-view навигирует реальный Chrome,
   а не внешний iframe и не системный браузер; Google больше не даёт `refused to connect`;
+- **Chrome работает за панелью без окна** (headless) — никакое отдельное окно/вкладка Chrome не
+  открывается; при желании видимого Chrome задайте `headless: false` в конфиге плагина;
+- если AI сейчас управляет браузером, по центру live-панели появляется **Take control** (как в
+  Cursor); после клика управление у тебя, появляется **Release control**. Если AI не активен,
+  панель сразу твоя — можно кликать, скроллить и печатать без лишнего шага;
 - внутри панели есть кнопка **↗ Open in new window** — только она открывает AI Browser в отдельном окне;
 - кадры идут из Chrome по CDP; клик по картинке, колесо, адресная строка, Back/Forward/Reload
   и **прямой ввод с клавиатуры** работают из панели: кликни по странице, затем печатай (Enter,
@@ -495,7 +501,7 @@ localStorage.setItem("aibrowser.liveUrl", "http://127.0.0.1:9345/live")
 Chrome стартует только когда панель или инструмент реально запрашивает страницу.
 
 Внутри live-view свои элементы управления: адресная строка **в самой панели** (не внешняя строка
-DSH), Back/Reload, поле ввода в сфокусированный элемент и кнопка ↗. Прямой `/live?url=...` тоже
+DSH), Back/Forward/Reload, Take control / Release control и кнопка ↗. Прямой `/live?url=...` тоже
 поддерживается. Вкладка **Browser** в правой панели теперь является AI Browser; штатный iframe DSH
 отключён.
 

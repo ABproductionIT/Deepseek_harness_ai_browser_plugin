@@ -17,9 +17,12 @@
   #stage { flex:1; min-height:0; display:flex; align-items:flex-start; justify-content:center; overflow:hidden; position:relative; background:#000; padding:6px; }
   #screen { max-width:100%; max-height:100%; width:auto; height:auto; cursor:crosshair; border:1px solid #222; border-radius:2px; background:#111; }
   #empty { position:absolute; color:var(--muted); margin-top:40px; }
-  .bottom { display:flex; gap:6px; align-items:center; padding:7px 9px; background:var(--bar); border-top:1px solid var(--line); }
-  .bottom input[type=text] { flex:1; min-width:0; }
-  #hint { color:var(--muted); white-space:nowrap; }
+  #takeover { position:absolute; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:rgba(13,17,23,.32); }
+  #takeover[hidden], #releaseBtn[hidden] { display:none; }
+  #takeControlBtn { padding:12px 24px; font-size:15px; font-weight:600; background:var(--accent); border-color:#4c9aff; border-radius:999px; box-shadow:0 10px 28px rgba(0,0,0,.4); }
+  #takeControlBtn:hover { background:#388bfd; }
+  #takeover .sub { color:#d0d7de; font-size:12px; background:rgba(0,0,0,.45); padding:4px 11px; border-radius:999px; }
+  #releaseBtn { position:absolute; top:12px; right:12px; z-index:4; padding:5px 10px; border-radius:999px; background:rgba(22,27,34,.92); font-size:12px; }
 </style>
 </head>
 <body>
@@ -36,14 +39,12 @@
   </div>
   <div id="stage">
     <div id="empty">Loading live Chrome view…</div>
-    <img id="screen" alt="Live Chrome view" tabindex="0" title="Click the page to focus it, then type directly" />
-  </div>
-  <div class="bottom">
-    <input id="text" type="text" placeholder="Type here, or click the page and type directly…" spellcheck="false" />
-    <button id="sendBtn">Send</button>
-    <label id="enterLabel"><input id="enterChk" type="checkbox" checked> Enter</label>
-    <button id="upBtn" title="Scroll up">↑</button>
-    <button id="downBtn" title="Scroll down">↓</button>
+    <img id="screen" alt="Live Chrome view" tabindex="0" title="Live Chrome view" />
+    <div id="takeover" hidden>
+      <button id="takeControlBtn">Take control</button>
+      <div class="sub">Click, scroll and type directly in Chrome</div>
+    </div>
+    <button id="releaseBtn" hidden>Release control</button>
   </div>
 </div>
 <script>
@@ -53,10 +54,26 @@
   const empty = $('empty');
   const status = $('status');
   const url = $('url');
-  const text = $('text');
+  const takeover = $('takeover');
+  const takeControlBtn = $('takeControlBtn');
+  const releaseBtn = $('releaseBtn');
+  let aiActive = false;
+  let userControl = false;
+  let manual = true;
+  const applyControl = () => {
+    manual = !aiActive || userControl;
+    takeover.hidden = manual;
+    releaseBtn.hidden = !userControl;
+  };
+  const claimControl = () => {
+    if (!userControl) {
+      userControl = true;
+      applyControl();
+    }
+  };
   const params = new URLSearchParams(location.search);
   const token = params.get('token') || '';
-  const headers = () => ({ 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) });
+  const headers = () => ({ 'content-type': 'application/json', 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) });
   const json = async (path, body) => {
     const res = await fetch(path, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) });
     const value = await res.text();
@@ -70,7 +87,7 @@
     if (inFlight || document.hidden) return;
     inFlight = true;
     try {
-      const res = await fetch(`/v1/screenshot?inline=1&save=0&format=jpeg&quality=70&t=${Date.now()}`, { cache: 'no-store', headers: token ? { authorization: `Bearer ${token}` } : {} });
+      const res = await fetch(`/v1/screenshot?inline=1&save=0&format=jpeg&quality=70&t=${Date.now()}`, { cache: 'no-store', headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
       if (!res.ok) throw new Error(await res.text());
       const blob = await res.blob();
       const next = URL.createObjectURL(blob);
@@ -89,9 +106,11 @@
   }
   async function state() {
     try {
-      const res = await fetch('/v1/state', { headers: token ? { authorization: `Bearer ${token}` } : {} });
+      const res = await fetch('/v1/state', { headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
       if (!res.ok) return;
       const value = await res.json();
+      aiActive = Boolean(value.agentActive);
+      applyControl();
       if (value.tab) {
         status.textContent = `${value.tab.title || 'page'} — ${value.tab.url || ''}`;
         if (document.activeElement !== url) url.value = value.tab.url || '';
@@ -110,6 +129,8 @@
   }
 
   screen.addEventListener('click', (event) => {
+    if (!manual) return;
+    claimControl();
     screen.focus({ preventScroll: true });
     if (!screen.naturalWidth) return;
     const rect = screen.getBoundingClientRect();
@@ -118,6 +139,8 @@
     json('/v1/click', { x, y, direct: true, fast: true }).catch((e) => { status.textContent = e.message.slice(0, 120); });
   });
   screen.addEventListener('wheel', (event) => {
+    if (!manual) return;
+    claimControl();
     event.preventDefault();
     const now = Date.now();
     if (now - lastScroll < 120) return;
@@ -125,6 +148,15 @@
     json('/v1/scroll', { dy: event.deltaY, fast: true }).catch(() => {});
   }, { passive: false });
 
+  takeControlBtn.onclick = () => {
+    userControl = true;
+    applyControl();
+    screen.focus({ preventScroll: true });
+  };
+  releaseBtn.onclick = () => {
+    userControl = false;
+    applyControl();
+  };
   $('openBtn').onclick = () => json('/v1/open', {}).then(() => state());
   $('backBtn').onclick = () => json('/v1/eval', { script: 'history.back()' }).catch(() => {});
   $('fwdBtn').onclick = () => json('/v1/eval', { script: 'history.forward()' }).catch(() => {});
@@ -134,15 +166,6 @@
     catch (e) { status.textContent = e.message.slice(0, 160); }
   };
   url.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('goBtn').click(); });
-  $('sendBtn').onclick = async () => {
-    try {
-      await json('/v1/type', { selector: ':focus', text: text.value, submit: $('enterChk').checked });
-      text.value = '';
-    } catch (e) { status.textContent = e.message.slice(0, 160); }
-  };
-  text.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sendBtn').click(); });
-  $('upBtn').onclick = () => json('/v1/scroll', { dy: -650, fast: true }).catch(() => {});
-  $('downBtn').onclick = () => json('/v1/scroll', { dy: 650, fast: true }).catch(() => {});
   $('popBtn').onclick = () => {
     // User-initiated only: the AI Browser panel stays in the Sidebar by default.
     window.open(location.href, '_blank', 'noopener,noreferrer');
@@ -170,6 +193,8 @@
       }
       return;
     }
+    if (!manual) return;
+    claimControl();
     const navigationKeys = new Set([
       'Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
       'Home', 'End', 'PageUp', 'PageDown',
