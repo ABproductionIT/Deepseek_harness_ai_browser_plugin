@@ -132,17 +132,15 @@ window.__ModuleLoader__.load({
         "aibrowser: tab title",
       );
 
-      // Open one AI Browser page in the right Sidebar when a Session is on
-      // screen. The Sidebar is expanded if necessary; this never opens a
-      // separate window. Chrome itself runs headless behind the panel.
+      // The AI Browser tab is NOT opened by clicking chats. The Host sends the
+      // session id only when a browser tool is actually used; this window polls
+      // for a request addressed to its current main-view Session. Clicking any
+      // other chat therefore leaves the Sidebar alone.
       ctx.effect(() => {
-        const done = new Set();
         let disposed = false;
+        let pending = null;
         let pendingUntil = 0;
         const sessionId = () => {
-          // The main chat view is the chat the user is writing in. The sidebar's
-          // mounted Session can still be an older chat during a switch, which
-          // previously caused the AI Browser tab to appear in the wrong chat.
           try {
             const list = ctx.sessions.list.getSnapshot();
             const current = list.ids.find(
@@ -154,36 +152,67 @@ window.__ModuleLoader__.load({
           }
           return ctx.sidebarRight.mounted.getSnapshot();
         };
-        const ensure = () => {
-          if (disposed || Date.now() < pendingUntil) return;
-          const id = sessionId();
-          if (!id || done.has(id) || closedSessions.has(id)) return;
+        const openPending = () => {
+          if (!pending) return;
+          const id = pending;
+          const current = sessionId();
+          if (current && current !== id) {
+            pending = null;
+            return;
+          }
+          if (Date.now() > pendingUntil) {
+            pending = null;
+            return;
+          }
           try {
             if (ctx.sidebarRight.tabsIn(id).some((tab) => tab.kind === KIND)) {
-              done.add(id);
+              pending = null;
               return;
             }
             if (!ctx.sidebarRight.isExpanded()) {
               ctx.sidebarRight.toggleExpanded();
-              pendingUntil = Date.now() + 500;
               return;
             }
             ctx.sidebarRight.openTabIn(id, KIND, { params: { url: liveBase() } });
-            pendingUntil = Date.now() + 700;
+            pending = null;
           } catch {
-            /* sidebar not adopted yet; retry */
+            /* sidebar not adopted yet; retry on the next tick */
           }
         };
-        const timer = setInterval(ensure, 1000);
-        const unsubscribe = ctx.sidebarRight.mounted.subscribe(ensure);
-        ensure();
+        let liveOrigin = "";
+        try {
+          liveOrigin = new URL(liveBase()).origin;
+        } catch {
+          liveOrigin = "";
+        }
+        const tick = async () => {
+          if (disposed) return;
+          openPending();
+          if (pending || !liveOrigin) return;
+          const id = sessionId();
+          if (!id) return;
+          try {
+            const res = await fetch(
+              `${liveOrigin}/v1/panel/open?sessionId=${encodeURIComponent(id)}`,
+              { cache: "no-store", signal: AbortSignal.timeout?.(1500) },
+            );
+            if (!res.ok) return;
+            const value = await res.json();
+            if (!value?.open) return;
+            pending = id;
+            pendingUntil = Date.now() + 5000;
+            closedSessions.delete(id);
+            openPending();
+          } catch {
+            /* browserd is not running yet; the next tick retries */
+          }
+        };
+        const timer = setInterval(tick, 1000);
         return () => {
           disposed = true;
           clearInterval(timer);
-          unsubscribe();
         };
-      }, "aibrowser: auto open in sidebar");
-
+      }, "aibrowser: open on browser activity");
     }
 
     exports.apply = apply;

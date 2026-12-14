@@ -125,7 +125,7 @@ export function loadConfig(overrides = {}) {
       'browser_close only closes one Chrome tab and leaves the panel open. ' +
       'The DSH right-Sidebar AI Browser is a custom tab registered by the client plugin (the built-in iframe browser is disabled); ' +
       'browser_open returns liveUrl for the live page. HTTP(S) links from chat open the AI Browser tab and navigate the real Chrome, not an external browser. ' +
-      'The panel opens automatically in the current chat (mainView), not in a stale sidebar session, and never as a separate window. ' +
+      'The panel opens in the current chat only when a browser tool is used there, never just because the user clicked a chat, and never as a separate window. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };

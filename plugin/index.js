@@ -119,7 +119,7 @@ async function ensureServer(config) {
  * @param {Record<string, any>} [payload]
  * @param {AbortSignal} [signal]
  */
-async function call(config, method, pathname, payload, signal) {
+async function call(config, method, pathname, payload, signal, sessionId) {
   await ensureServer(config);
   const url = new URL(config.endpoint + pathname);
   const init = {
@@ -130,6 +130,9 @@ async function call(config, method, pathname, payload, signal) {
       : AbortSignal.timeout(config.timeoutMs),
   };
   if (config.token) init.headers.authorization = `Bearer ${config.token}`;
+  if (sessionId && pathname !== '/v1/panel/close') {
+    init.headers['x-aibrowser-session-id'] = String(sessionId);
+  }
   if (method === 'GET') {
     for (const [key, value] of Object.entries(payload ?? {})) {
       if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
@@ -178,7 +181,8 @@ const outputObject = {
  */
 export function apply(ctx, rawConfig = {}) {
   const config = normalizeConfig(rawConfig);
-  const client = (method, pathname, payload, exec) => call(config, method, pathname, payload, exec?.signal);
+  const client = (method, pathname, payload, exec) =>
+    call(config, method, pathname, payload, exec?.signal, exec?.agent?.sessionId);
   /** @type {Map<string, any>} */
   const tools = new Map();
 

@@ -96,6 +96,7 @@ export class BrowserSession {
     this.lastAgentActivityAt = 0;
     this.panelCloseActive = false;
     this.panelCloseTimer = null;
+    this.panelOpen = new Map();
   }
 
   /** Mark a browser request made by the agent (not by the live panel). */
@@ -2305,6 +2306,7 @@ export class BrowserSession {
    */
   requestPanelClose({ delayMs = 5000 } = {}) {
     this.panelCloseActive = true;
+    this.panelOpen.clear();
     if (this.panelCloseTimer) clearTimeout(this.panelCloseTimer);
     const delay = Math.max(1000, Number(delayMs) || 5000);
     this.panelCloseTimer = setTimeout(() => {
@@ -2314,6 +2316,23 @@ export class BrowserSession {
     }, delay);
     this.panelCloseTimer.unref?.();
     return { ok: true, panelClose: true, closesInMs: delay };
+  }
+
+  /** Mark that a browser tool in this DSH session asked to see the panel. */
+  notePanelOpen(sessionId) {
+    const id = String(sessionId ?? '').trim();
+    if (!id) return;
+    this.panelOpen.set(id, Date.now() + 15_000);
+  }
+
+  /** One-shot poll from the DSH client: true only for the requesting session. */
+  takePanelOpen(sessionId) {
+    const id = String(sessionId ?? '').trim();
+    if (!id) return false;
+    const expires = this.panelOpen.get(id);
+    if (!expires) return false;
+    this.panelOpen.delete(id);
+    return Date.now() <= expires;
   }
 
   async shutdown() {

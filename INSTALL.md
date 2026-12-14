@@ -30,7 +30,7 @@ YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chr
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.7.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.7.1` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -51,8 +51,8 @@ YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chr
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.7.0.tar.gz
-cd ai-browser-0.7.0
+tar -xzf ai-browser-0.7.1.tar.gz
+cd ai-browser-0.7.1
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -265,8 +265,9 @@ cookies/Referer страницы. `browser_download_image` сохраняет о
 ### AI Browser в правой панели DSH
 
 Плагин регистрирует собственную вкладку **AI Browser** в правой Sidebar (там же, где Terminal) и
-отключает штатный iframe-браузер DSH. Вкладка AI Browser автоматически открывается в правой Sidebar
-при появлении Session (и разворачивает панель); отдельное окно не создаётся. В guide пункт AI Browser
+отключает штатный iframe-браузер DSH. Вкладка AI Browser открывается в правой Sidebar только при
+реальном вызове browser-инструмента в этом чате (не при клике на чат) и разворачивает панель;
+отдельное окно не создаётся. В guide пункт AI Browser
 тоже всегда есть. Ссылки из чата и guide открывают AI Browser, который
 через `http://127.0.0.1:9333/live` показывает и контролирует реальный Chrome. Внутри панели есть
 кнопка **↗ Open in new window** — только она открывает AI Browser в отдельном окне.
@@ -287,7 +288,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.7.0/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.7.1/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -380,7 +381,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.7.0/
+ai-browser-0.7.1/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки

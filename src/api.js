@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.7.0',
+          version: '0.7.1',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -156,7 +156,12 @@ export function createApiServer(session, config) {
       const fromLivePanel =
         req.headers['x-aibrowser-panel'] === '1' ||
         /\/live(?:\?|$)/.test(String(req.headers.referer ?? ''));
-      if (pathname.startsWith('/v1/') && !fromLivePanel) {
+      const panelControl = pathname === '/v1/panel/open' || pathname === '/v1/panel/close';
+      if (pathname.startsWith('/v1/') && !fromLivePanel && !panelControl) {
+        const sessionId = String(req.headers['x-aibrowser-session-id'] ?? '').trim();
+        if (sessionId && pathname !== '/v1/close' && pathname !== '/v1/panel/close') {
+          session.notePanelOpen(sessionId);
+        }
         session.markAgentActivity(1);
         let released = false;
         const release = () => {
@@ -166,6 +171,11 @@ export function createApiServer(session, config) {
         };
         res.once('finish', release);
         res.once('close', release);
+      }
+
+      if (pathname === '/v1/panel/open' && req.method === 'GET') {
+        sendJson(res, 200, { open: session.takePanelOpen(params.sessionId) });
+        return;
       }
 
       if (pathname === '/v1/health' && req.method === 'GET') {
