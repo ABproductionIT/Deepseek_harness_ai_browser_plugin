@@ -99,6 +99,13 @@
   setInterval(state, 1600);
   frame(); state();
 
+  // /live?url=https://... opens the URL in the real Chrome, not in an iframe.
+  const initialUrl = params.get('url');
+  if (initialUrl) {
+    history.replaceState(null, '', '/live');
+    json('/v1/navigate', { url: initialUrl }).then(state).catch((e) => { status.textContent = e.message.slice(0, 160); });
+  }
+
   screen.addEventListener('click', (event) => {
     if (!screen.naturalWidth) return;
     const rect = screen.getBoundingClientRect();

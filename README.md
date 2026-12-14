@@ -494,6 +494,12 @@ downloads/                 прочие скачанные файлы
 Ссылка на live-view в чате открывается в этой же панели (настройка ссылок по умолчанию —
 In-App Sidebar).
 
+**Важно про Google и другие сайты с `X-Frame-Options`/CSP.** Вкладка Browser в DSH — это iframe,
+поэтому прямой ввод `www.google.com` в её адресную строку даёт `refused to connect`. Используйте
+адресную строку **внутри live-view** или ссылку вида
+`http://127.0.0.1:9333/live?url=https://www.google.com` — тогда Google откроется в реальном Chrome,
+а панель покажет его live-кадр.
+
 ## MCP/DSH: как это устроено
 
 - `bin/browserd.js` — единственный владелец Chrome. Держит CDP-подключение, вкладки, сетевые

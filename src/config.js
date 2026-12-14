@@ -118,6 +118,7 @@ export function loadConfig(overrides = {}) {
       'browser_crawl follows same-domain links with depth/page limits. ' +
       'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled. ' +
       'browser_open returns liveUrl: open it in the DSH right-Sidebar Browser tab to see and control the real Chrome in-harness. ' +
+      'The DSH Browser tab is an iframe and cannot embed Google or sites with X-Frame-Options: present links as `<liveUrl>?url=<target>` (for example http://127.0.0.1:9333/live?url=https://www.google.com) so they open in the live panel. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };

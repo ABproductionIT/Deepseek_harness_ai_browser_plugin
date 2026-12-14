@@ -7,7 +7,7 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.6.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.6.1` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -28,8 +28,8 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.6.0.tar.gz
-cd ai-browser-0.6.0
+tar -xzf ai-browser-0.6.1.tar.gz
+cd ai-browser-0.6.1
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -117,7 +117,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.0/plugin" }
+plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.1/plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -246,6 +246,10 @@ cookies/Referer страницы. `browser_download_image` сохраняет о
 ссылка на `/live` из чата открывается в этой же панели. Если вкладка не появилась — перезагрузите
 DSH Web. В текущей машине endpoint — `http://127.0.0.1:9345/live`.
 
+Вкладка Browser в DSH — iframe, поэтому Google и другие сайты с `X-Frame-Options`/CSP
+напрямую дадут `refused to connect`. Открывайте их через живую панель:
+`http://127.0.0.1:9333/live?url=https://www.google.com` (или адресную строку внутри `/live`).
+
 REST и MCP описаны в
 `README.md`; MCP можно подключить и без плагина:
 
@@ -257,7 +261,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.0/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.1/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -350,7 +354,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.6.0/
+ai-browser-0.6.1/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки
