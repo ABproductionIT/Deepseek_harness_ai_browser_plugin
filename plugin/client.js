@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    const inject = ["slots", "sidebarRightTabs"];
+    const inject = ["slots", "sidebarRight", "sidebarRightTabs", "sessions"];
 
     function apply(ctx) {
       const definition = {
@@ -105,6 +105,55 @@ window.__ModuleLoader__.load({
           ),
         "aibrowser: tab title",
       );
+
+      // Open one AI Browser page in the right Sidebar when a Session is on
+      // screen. The Sidebar is expanded if necessary; this never opens a
+      // separate window. Chrome itself runs headless behind the panel.
+      ctx.effect(() => {
+        const done = new Set();
+        let disposed = false;
+        let pendingUntil = 0;
+        const sessionId = () => {
+          const mounted = ctx.sidebarRight.mounted.getSnapshot();
+          if (mounted) return mounted;
+          try {
+            const list = ctx.sessions.list.getSnapshot();
+            return list.ids.find(
+              (id) => (list.byId[id]?.retainedBy?.mainView ?? 0) > 0,
+            );
+          } catch {
+            return undefined;
+          }
+        };
+        const ensure = () => {
+          if (disposed || Date.now() < pendingUntil) return;
+          const id = sessionId();
+          if (!id || done.has(id)) return;
+          try {
+            if (ctx.sidebarRight.tabsIn(id).some((tab) => tab.kind === KIND)) {
+              done.add(id);
+              return;
+            }
+            if (!ctx.sidebarRight.isExpanded()) {
+              ctx.sidebarRight.toggleExpanded();
+              pendingUntil = Date.now() + 500;
+              return;
+            }
+            ctx.sidebarRight.openTabIn(id, KIND, { params: { url: liveBase() } });
+            pendingUntil = Date.now() + 700;
+          } catch {
+            /* sidebar not adopted yet; retry */
+          }
+        };
+        const timer = setInterval(ensure, 1000);
+        const unsubscribe = ctx.sidebarRight.mounted.subscribe(ensure);
+        ensure();
+        return () => {
+          disposed = true;
+          clearInterval(timer);
+          unsubscribe();
+        };
+      }, "aibrowser: auto open in sidebar");
 
     }
 

@@ -586,6 +586,32 @@ export class BrowserSession {
     return { tab: await this.#tabInfo(tab), navigated, url: tab.url };
   }
 
+  /** Move the real mouse (hover state) and report the CSS cursor under it. */
+  async hover({ tabId, x, y } = {}) {
+    const tab = await this.getTab(tabId);
+    const px = Number(x);
+    const py = Number(y);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) throw badRequest('x and y are required');
+    await tab.page.mouse.move(px, py);
+    const cursor = await tab.page
+      .evaluate(
+        ({ x, y }) => {
+          let element = document.elementFromPoint(x, y);
+          while (element) {
+            const value = getComputedStyle(element).cursor;
+            if (value && value !== 'auto') return value;
+            element = element.parentElement;
+          }
+          return 'default';
+        },
+        { x: px, y: py },
+      )
+      .catch(() => 'default');
+    tab.lastActionAt = Date.now();
+    tab.url = tab.page.url();
+    return { cursor };
+  }
+
   async scroll({ tabId, dy = 600, dx = 0, smooth = false, fast = false } = {}) {
     const tab = await this.getTab(tabId);
     const page = tab.page;

@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.6.5',
+          version: '0.6.6',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -531,6 +531,19 @@ export function createApiServer(session, config) {
             submit: truthy(params.submit),
             clear: truthy(params.clear, true),
             delayMs: num(params.delayMs, undefined),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/hover' && req.method === 'POST') {
+        sendJson(
+          res,
+          200,
+          await session.hover({
+            tabId: params.tabId,
+            x: num(params.x, 0),
+            y: num(params.y, 0),
           }),
         );
         return;
