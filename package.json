@@ -1,6 +1,6 @@
 {
   "name": "@aibrowser/browserd",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "private": true,
   "type": "module",
   "description": "Chrome-based OSINT browser: full page scraping/parsing, crawl, images, OCR, REST + MCP + DeepSeek Harness plugin",

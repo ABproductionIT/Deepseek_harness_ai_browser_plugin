@@ -114,16 +114,19 @@ window.__ModuleLoader__.load({
         let disposed = false;
         let pendingUntil = 0;
         const sessionId = () => {
-          const mounted = ctx.sidebarRight.mounted.getSnapshot();
-          if (mounted) return mounted;
+          // The main chat view is the chat the user is writing in. The sidebar's
+          // mounted Session can still be an older chat during a switch, which
+          // previously caused the AI Browser tab to appear in the wrong chat.
           try {
             const list = ctx.sessions.list.getSnapshot();
-            return list.ids.find(
+            const current = list.ids.find(
               (id) => (list.byId[id]?.retainedBy?.mainView ?? 0) > 0,
             );
+            if (current) return current;
           } catch {
-            return undefined;
+            /* fall through to the sidebar's Session */
           }
+          return ctx.sidebarRight.mounted.getSnapshot();
         };
         const ensure = () => {
           if (disposed || Date.now() < pendingUntil) return;
