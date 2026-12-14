@@ -185,10 +185,12 @@ console.log(`
    Если инструментов нет, проверьте профиль:
      DSH_HOME=${dshHome} dsh --profile ${values.profile} --dump-config | grep -A4 aibrowser
 3. Панель сервиса:  ${values.endpoint}
-   Инструменты: browser_open, browser_navigate, browser_search, browser_captcha,
-   browser_snapshot, browser_source, browser_click, browser_type, browser_press,
-   browser_scroll, browser_screenshot, browser_tabs, browser_close, browser_eval,
-   browser_network, browser_console, browser_wait.
+   Инструменты (26): browser_open, browser_navigate, browser_search, browser_captcha,
+   browser_scrape, browser_crawl, browser_attach, browser_profiles, browser_sessions,
+   browser_ocr, browser_snapshot, browser_source, browser_parse, browser_images,
+   browser_download_image, browser_click, browser_type, browser_press, browser_scroll,
+   browser_screenshot, browser_tabs, browser_close, browser_eval, browser_network,
+   browser_console, browser_wait.
 4. Документация: INSTALL.md и README.md рядом с этим скриптом.
 
 Не включайте одновременно ручную запись aibrowser и bundle aibrowser-chrome.

@@ -1,8 +1,8 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "Real Chrome browser tools for DeepSeek Harness: tabs, search, source, structured parsing, image downloads, screenshots, network, console and captcha handling.",
+  "description": "Real Chrome OSINT browser for DeepSeek Harness: scraping/parsing, crawling, images, OCR, profiles/attach, captcha and human-like input.",
   "type": "module",
   "main": "index.js",
   "exports": {

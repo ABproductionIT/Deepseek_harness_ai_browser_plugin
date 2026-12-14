@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "AI Browser",
-    "description": "Real Chrome tools: control tabs, search with human-like input, read full page source and structured page data, download page images, capture screenshots, inspect network and console, and handle captcha prompts."
+    "description": "Real Chrome OSINT browser: scrape/parse any page, crawl sites, download images, OCR, use profiles or attach to an existing Chrome, capture screenshots and captcha prompts."
   }
 }

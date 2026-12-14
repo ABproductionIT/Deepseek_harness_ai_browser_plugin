@@ -69,6 +69,7 @@ export function loadConfig(overrides = {}) {
     ),
     host: String(overrides.host ?? process.env.BROWSERD_HOST ?? '127.0.0.1'),
     port: Number(overrides.port ?? intEnv('BROWSERD_PORT', 9333)),
+    cdpHost: String(overrides.cdpHost ?? process.env.BROWSERD_CDP_HOST ?? '127.0.0.1'),
     cdpPort: Number(overrides.cdpPort ?? intEnv('BROWSERD_CDP_PORT', 9334)),
     chromePath: String(overrides.chromePath ?? process.env.CHROME_PATH ?? findChrome()),
     headless: Boolean(overrides.headless ?? boolEnv('BROWSERD_HEADLESS', false)),
@@ -79,6 +80,22 @@ export function loadConfig(overrides = {}) {
     token: String(overrides.token ?? process.env.BROWSERD_TOKEN ?? ''),
     maxImageBytes: Number(
       overrides.maxImageBytes ?? intEnv('BROWSERD_MAX_IMAGE_BYTES', 30 * 1024 * 1024),
+    ),
+    ocrLang: String(overrides.ocrLang ?? process.env.BROWSERD_OCR_LANG ?? 'eng+rus+hye'),
+    captureNetworkBodies: Boolean(
+      overrides.captureNetworkBodies ?? boolEnv('BROWSERD_CAPTURE_NETWORK_BODIES', true),
+    ),
+    maxNetworkBodyBytes: Number(
+      overrides.maxNetworkBodyBytes ?? intEnv('BROWSERD_MAX_NETWORK_BODY_BYTES', 200_000),
+    ),
+    maxNetworkBodyChars: Number(
+      overrides.maxNetworkBodyChars ?? intEnv('BROWSERD_MAX_NETWORK_BODY_CHARS', 100_000),
+    ),
+    maxNetworkBodyEntries: Number(
+      overrides.maxNetworkBodyEntries ?? intEnv('BROWSERD_MAX_NETWORK_BODY_ENTRIES', 200),
+    ),
+    scrapesDir: path.resolve(
+      /** @type {string} */ (overrides.scrapesDir ?? process.env.BROWSERD_SCRAPES_DIR ?? path.join(ROOT, 'scrapes')),
     ),
     defaultTimeoutMs: Number(overrides.defaultTimeoutMs ?? intEnv('BROWSERD_TIMEOUT_MS', 30000)),
     navigationTimeoutMs: Number(overrides.navigationTimeoutMs ?? intEnv('BROWSERD_NAV_TIMEOUT_MS', 45000)),
@@ -91,6 +108,11 @@ export function loadConfig(overrides = {}) {
       'browser_source returns the full HTML of the loaded page (saved to a file when large). ' +
       'browser_parse extracts metadata, headings, links, tables, forms, JSON-LD and main text. ' +
       'browser_images lists page images and can download them; browser_download_image saves one by index/URL/selector. ' +
+      'browser_attach connects to an existing Chrome CDP endpoint; browser_profiles manages generic Chrome user-data-dirs; ' +
+      'browser_sessions saves/restores tabs; browser_ocr runs bundled Tesseract OCR on screenshots or image files; ' +
+      'browser_screenshot supports annotate:true for numbered visual marks. ' +
+      'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
+      'browser_crawl follows same-domain links with depth/page limits. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };
@@ -105,6 +127,7 @@ export function ensureDirs(config) {
     config.screenshotsDir,
     config.downloadsDir,
     config.imagesDir,
+    config.scrapesDir,
   ]) {
     fs.mkdirSync(dir, { recursive: true });
   }

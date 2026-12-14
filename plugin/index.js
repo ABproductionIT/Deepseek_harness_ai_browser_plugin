@@ -257,6 +257,122 @@ export function apply(ctx, rawConfig = {}) {
   });
 
   register({
+    name: 'browser_scrape',
+    description:
+      'Full page scrape into one directory: raw HTML, DOM, text, readability Markdown, structured parse, frames, shadow roots, ' +
+      'images, network bodies, cookies, headers and screenshot. Returns a manifest plus links; files saved under scrapes/.',
+    parameters: params({
+      tabId: { type: 'string' },
+      url: { type: 'string', description: 'Navigate first; otherwise scrape the active tab.' },
+      newTab: { type: 'boolean' },
+      scrollToLoad: { type: 'boolean' },
+      maxScrolls: { type: 'integer' },
+      scrollDelayMs: { type: 'integer' },
+      waitForSelector: { type: 'string' },
+      waitMs: { type: 'integer' },
+      includeHtml: { type: 'boolean' },
+      includeDom: { type: 'boolean' },
+      includeText: { type: 'boolean' },
+      includeMarkdown: { type: 'boolean' },
+      includeParse: { type: 'boolean' },
+      includeImages: { type: 'boolean' },
+      includeFrames: { type: 'boolean' },
+      includeNetwork: { type: 'boolean' },
+      includeNetworkBodies: { type: 'boolean' },
+      includeCookies: { type: 'boolean' },
+      includeScreenshot: { type: 'boolean' },
+      fullPage: { type: 'boolean' },
+      annotate: { type: 'boolean' },
+      downloadImages: { type: 'boolean' },
+      maxImages: { type: 'integer' },
+      maxNetwork: { type: 'integer' },
+      save: { type: 'boolean', description: 'Default true; false returns content inline.' },
+      directory: { type: 'string' },
+      inline: { type: 'boolean' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/scrape', args, exec),
+  });
+
+  register({
+    name: 'browser_crawl',
+    description:
+      'Breadth-first crawl from one or more URLs, scraping each page into its own directory. Same-domain and depth/page limits, ' +
+      'include/exclude regex, optional link selector, delay. Writes crawl.json and index.jsonl.',
+    parameters: params({
+      url: { type: 'string' },
+      urls: { type: 'array', items: { type: 'string' } },
+      maxPages: { type: 'integer', description: 'Default 5.' },
+      maxDepth: { type: 'integer', description: 'Default 1.' },
+      sameDomain: { type: 'boolean' },
+      delayMs: { type: 'integer', description: 'Default 800.' },
+      includePattern: { type: 'string' },
+      excludePattern: { type: 'string' },
+      linkSelector: { type: 'string' },
+      scrollToLoad: { type: 'boolean' },
+      waitForSelector: { type: 'string' },
+      waitMs: { type: 'integer' },
+      save: { type: 'boolean' },
+      directory: { type: 'string' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/crawl', args, exec),
+  });
+
+  register({
+    name: 'browser_attach',
+    description:
+      'Attach to any already-running Chrome/Chromium DevTools endpoint (real profile, logins, OSINT identities). ' +
+      'No account provider required. detach leaves the foreign browser open; status reports the current mode.',
+    parameters: params({
+      action: { type: 'string', enum: ['attach', 'detach', 'status'], description: 'Default attach.' },
+      cdpUrl: { type: 'string', description: 'e.g. http://127.0.0.1:9222' },
+      host: { type: 'string', description: 'Default 127.0.0.1.' },
+      port: { type: 'integer', description: 'CDP port; alternative to cdpUrl.' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/attach', args, exec),
+  });
+
+  register({
+    name: 'browser_profiles',
+    description:
+      'Generic Chrome user-data-dir management: list, current, create, use, import, remove. ' +
+      'Profiles hold cookies/localStorage/logins but are not tied to any account or provider.',
+    parameters: params({
+      action: { type: 'string', enum: ['list', 'current', 'create', 'use', 'import', 'remove'], description: 'Default list.' },
+      name: { type: 'string' },
+      sourceDir: { type: 'string', description: 'Chrome user-data-dir or single profile dir, for import.' },
+      force: { type: 'boolean', description: 'Replace an existing profile on import.' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/profiles', args, exec),
+  });
+
+  register({
+    name: 'browser_sessions',
+    description: 'Save, list, restore or delete sets of open tabs. Cookies/logins live in the profile.',
+    parameters: params({
+      action: { type: 'string', enum: ['save', 'list', 'restore', 'delete'], description: 'Default list.' },
+      name: { type: 'string' },
+      replace: { type: 'boolean', description: 'restore: close tabs that existed before the restore.' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/sessions', args, exec),
+  });
+
+  register({
+    name: 'browser_ocr',
+    description:
+      'OCR the current page/element screenshot or an imagePath file. Bundled Tesseract data: eng, rus, hye; ' +
+      'other languages fall back to tesseract.js download. Returns text, confidence, line boxes and screenshot path.',
+    parameters: params({
+      tabId: { type: 'string' },
+      selector: { type: 'string', description: 'OCR a screenshot of this element.' },
+      fullPage: { type: 'boolean' },
+      imagePath: { type: 'string', description: 'OCR an existing local image.' },
+      lang: { type: 'string', description: 'Default eng+rus+hye.' },
+      psm: { type: 'integer', description: 'Tesseract PSM 0-13.' },
+    }),
+    execute: (args, exec) => client('POST', '/v1/ocr', args, exec),
+  });
+
+  register({
     name: 'browser_snapshot',
     description:
       'List visible interactive elements with stable refs (links, buttons, inputs) plus a text preview of the page. ' +
@@ -444,6 +560,8 @@ export function apply(ctx, rawConfig = {}) {
       inline: { type: 'boolean', description: 'Also return the image inline.' },
       format: { type: 'string', enum: ['png', 'jpeg'], description: 'Default png.' },
       quality: { type: 'integer', description: 'JPEG quality 1-100.' },
+      annotate: { type: 'boolean', description: 'Draw numbered boxes over interactive elements.' },
+      maxMarks: { type: 'integer', description: 'Default 60, max 300.' },
     }),
     output: {
       schema: {
@@ -459,8 +577,17 @@ export function apply(ctx, rawConfig = {}) {
     },
     async execute(args, exec) {
       const result = await client('POST', '/v1/screenshot', args, exec);
-      const text = `Screenshot saved: ${result.path}\nURL: ${result.url}\nBytes: ${result.bytes}`;
-      return { text, path: result.path, ...result };
+      const lines = [
+        `Screenshot saved: ${result.path}`,
+        `URL: ${result.url}`,
+        `Bytes: ${result.bytes}`,
+        `Format: ${result.format} (${result.mimeType})`,
+      ];
+      if (result.annotated) {
+        lines.push(`Annotations: ${result.annotationCount} (use annotations JSON below, or click refs)`);
+        lines.push(JSON.stringify(result.annotations ?? [], null, 2));
+      }
+      return { text: lines.join('\n'), path: result.path, ...result };
     },
   });
 
@@ -503,6 +630,7 @@ export function apply(ctx, rawConfig = {}) {
       limit: { type: 'integer', description: 'Default 100, max 500.' },
       filter: { type: 'string', description: 'Only URLs containing this substring.' },
       includeStatic: { type: 'boolean', description: 'Include images/fonts/css (default true).' },
+      includeBodies: { type: 'boolean', description: 'Include captured response bodies (default true).' },
     }),
     execute: (args, exec) => client('GET', '/v1/network', args, exec),
   });

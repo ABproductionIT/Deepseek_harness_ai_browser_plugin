@@ -22,6 +22,9 @@ export async function collectPage(page, options = {}) {
     maxJsonLd: 20,
     maxJsonLdChars: 40_000,
     maxTextChars: 12_000,
+    includeShadow: true,
+    maxShadowRoots: 20,
+    maxShadowText: 2_000,
   };
   return page.evaluate((opts) => {
     const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -137,6 +140,57 @@ export async function collectPage(page, options = {}) {
     const fullTextLength = (document.body?.innerText ?? '').length;
     const wordCount = (document.body?.innerText ?? '').match(/[\p{L}][\p{L}\p{N}'-]*/gu)?.length ?? 0;
 
+    const shadow = [];
+    if (opts.includeShadow) {
+      const walkShadow = (root, depth = 0) => {
+        if (depth > 6 || shadow.length >= opts.maxShadowRoots) return;
+        for (const host of root.querySelectorAll('*')) {
+          if (shadow.length >= opts.maxShadowRoots) return;
+          const shadowRoot = host.shadowRoot;
+          if (!shadowRoot) continue;
+          const shadowText = (shadowRoot.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, opts.maxShadowText);
+          const shadowLinks = [...shadowRoot.querySelectorAll('a[href]')].slice(0, 50).map((anchor) => {
+            let external = false;
+            try {
+              external = new URL(anchor.href).origin !== location.origin;
+            } catch {
+              /* ignore */
+            }
+            return {
+              href: anchor.href,
+              text: clean(anchor.innerText || anchor.textContent).slice(0, 200),
+              external,
+            };
+          });
+          const shadowImages = [...shadowRoot.querySelectorAll('img')].slice(0, 30).map((img) => ({
+            url: img.currentSrc || img.src,
+            alt: clean(img.alt) || undefined,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+          }));
+          const shadowInputs = [...shadowRoot.querySelectorAll('input, button, select, textarea, [role="button"]')]
+            .slice(0, 50)
+            .map((el) => ({
+              tag: el.tagName.toLowerCase(),
+              name: el.getAttribute('name') || undefined,
+              type: el.getAttribute('type') || undefined,
+              label: clean(el.getAttribute('aria-label') || el.innerText || el.textContent).slice(0, 120),
+            }));
+          shadow.push({
+            tag: host.tagName.toLowerCase(),
+            id: host.id || undefined,
+            className: typeof host.className === 'string' ? host.className.slice(0, 120) : undefined,
+            text: shadowText,
+            links: shadowLinks,
+            images: shadowImages,
+            inputs: shadowInputs,
+          });
+          walkShadow(shadowRoot, depth + 1);
+        }
+      };
+      walkShadow(document);
+    }
+
     return {
       url: location.href,
       title: document.title,
@@ -155,6 +209,7 @@ export async function collectPage(page, options = {}) {
       forms,
       jsonLd,
       feeds,
+      shadow,
       text,
       textChars: text.length,
       fullTextChars: fullTextLength,
@@ -166,6 +221,7 @@ export async function collectPage(page, options = {}) {
         forms: forms.length,
         jsonLd: jsonLd.length,
         feeds: feeds.length,
+        shadow: shadow.length,
       },
     };
   }, { ...defaults, ...options });
@@ -267,4 +323,55 @@ export async function collectImages(page, options = {}) {
       images: items.slice(0, opts.maxImages),
     };
   }, { ...defaults, ...options });
+}
+
+/**
+ * Collect structured data from every sub-frame (same-origin and cross-origin
+ * frames Playwright can reach). Useful when the main page is just a shell.
+ * @param {import('playwright-core').Page} page
+ */
+export async function collectFrames(page, options = {}) {
+  const maxFrames = Number(options.maxFrames ?? 12);
+  const frames = page.frames().filter((frame) => frame !== page.mainFrame()).slice(0, maxFrames);
+  const result = [];
+  for (const frame of frames) {
+    try {
+      const data = await collectPage(frame, {
+        includeMeta: true,
+        includeLinks: true,
+        includeTables: true,
+        includeForms: true,
+        includeJsonLd: options.includeJsonLd ?? false,
+        includeText: true,
+        includeShadow: options.includeShadow ?? true,
+        maxLinks: options.maxLinks ?? 100,
+        maxTables: options.maxTables ?? 5,
+        maxTableRows: options.maxTableRows ?? 50,
+        maxTextChars: options.maxTextChars ?? 4_000,
+        maxShadowRoots: options.maxShadowRoots ?? 10,
+      });
+      let html = null;
+      try {
+        html = await frame.content();
+      } catch {
+        /* frame detached */
+      }
+      result.push({
+        url: frame.url(),
+        name: frame.name() || undefined,
+        title: data.title,
+        text: data.text,
+        links: data.links,
+        tables: data.tables,
+        forms: data.forms,
+        shadow: data.shadow,
+        counts: data.counts,
+        html: html && html.length <= 200_000 ? html : undefined,
+        htmlTruncated: Boolean(html && html.length > 200_000),
+      });
+    } catch (error) {
+      result.push({ url: frame.url(), error: String(error?.message ?? error) });
+    }
+  }
+  return { frameCount: result.length, frames: result };
 }

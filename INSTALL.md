@@ -6,7 +6,7 @@ DeepSeek Harness. Внутри уже лежат `node_modules`, поэтому 
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.4.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.5.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -27,8 +27,8 @@ DeepSeek Harness. Внутри уже лежат `node_modules`, поэтому 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.4.0.tar.gz
-cd ai-browser-0.4.0
+tar -xzf ai-browser-0.5.0.tar.gz
+cd ai-browser-0.5.0
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -105,7 +105,7 @@ node install.mjs --profile web --endpoint http://127.0.0.1:9333 --start
 затем повторите команду.
 
 После установки перезапустите `dsh web` (или дождитесь HMR) и откройте новую сессию. В списке
-инструментов должны появиться 20 `browser_*`; проверьте:
+инструментов должны появиться 26 `browser_*`; проверьте:
 
 ```text
 browser_tabs
@@ -116,7 +116,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.4.0/plugin" }
+plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.5.0/plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -195,8 +195,9 @@ CHROME_PATH="/путь/к/chrome" node bin/browserd.js --chrome "/путь/к/ch
 ```
 
 Основные инструменты: `browser_open`, `browser_navigate`, `browser_search`,
-`browser_snapshot`, `browser_source`, `browser_parse`, `browser_images`,
-`browser_download_image`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`,
+`browser_snapshot`, `browser_source`, `browser_parse`, `browser_scrape`, `browser_crawl`,
+`browser_images`, `browser_download_image`, `browser_ocr`, `browser_attach`, `browser_profiles`,
+`browser_sessions`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`,
 `browser_screenshot`, `browser_tabs`, `browser_close`, `browser_eval`, `browser_network`,
 `browser_console`, `browser_wait`, `browser_captcha`.
 
@@ -213,16 +214,25 @@ browser_captcha { "action": "status" }
 browser_parse  { "maxLinks": 300, "maxImages": 80 }
 browser_images { "download": true, "maxDownloads": 20, "minWidth": 400 }
 browser_download_image { "index": 0 }
-browser_screenshot { "format": "jpeg", "quality": 85 }
+browser_screenshot { "format": "jpeg", "quality": 85, "annotate": true }
+browser_ocr    { "lang": "eng+rus+hye" }
+browser_scrape { "url": "https://example.com", "scrollToLoad": true, "downloadImages": true }
+browser_crawl  { "url": "https://example.com", "maxPages": 20, "maxDepth": 2, "sameDomain": true }
+browser_profiles { "action": "import", "name": "osint", "sourceDir": "/path/to/chrome-profile" }
+browser_attach { "action": "attach", "port": 9222 }
 ```
 
 `browser_source` возвращает полный HTML/DOM/текст; полный исходник сохраняется в `pages/`.
-`browser_parse` отдаёт структурированный JSON (meta/OG, заголовки, ссылки, таблицы, формы,
-JSON-LD, текст) и сохраняет его в `pages/*-parse-*.json`. `browser_images` перечисляет `img` и
-CSS background-image, а с `download:true` скачивает их в `images/` через cookies/Referer
-страницы. `browser_download_image` сохраняет одну картинку по индексу, URL или селектору;
-возвращаются путь, MIME, байты и размеры. Скриншоты сохраняются в `screenshots/` (PNG или JPEG)
-и открываются через `read_image`. REST и MCP описаны в
+`browser_scrape` — главный инструмент для сбора страницы целиком: `source.html`, `dom.html`,
+`text.txt`, `article.md`, `parse.json`, `frames.json`, `network.json` с телами API-ответов,
+`cookies.json`, `images.json`, скриншот и `manifest.json` в `scrapes/`. `browser_crawl` обходит
+ссылки в ширину с лимитами и regex-фильтрами. `browser_parse` даёт облегчённый структурированный
+JSON (meta/OG, заголовки, ссылки, таблицы, формы, JSON-LD, shadow DOM, текст). `browser_images`
+перечисляет `img` и CSS background-image, а с `download:true` скачивает их в `images/` через
+cookies/Referer страницы. `browser_download_image` сохраняет одну картинку по индексу, URL или
+селектору. `browser_ocr` распознаёт текст (Tesseract: eng/rus/hye уже внутри), `browser_screenshot`
+умеет `annotate:true` с нумерованными метками. `browser_attach` и `browser_profiles` — для работы
+с реальными профилями/логинами без привязки к Google-аккаунту. REST и MCP описаны в
 `README.md`; MCP можно подключить и без плагина:
 
 ```yaml
@@ -233,7 +243,7 @@ CSS background-image, а с `download:true` скачивает их в `images/`
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.4.0/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.5.0/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -290,6 +300,7 @@ node test/mcp-client.mjs
 node test/human-mouse.mjs
 node test/captcha-demo.mjs
 node test/parse-images.mjs
+node test/scrape.mjs
 ```
 
 Полезные сообщения:
@@ -324,7 +335,7 @@ node test/parse-images.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.4.0/
+ai-browser-0.5.0/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки
@@ -334,7 +345,7 @@ ai-browser-0.4.0/
 ├── src/                      ← Chrome, session, human mouse, captcha, API, MCP
 ├── plugin/                   ← bundle @aibrowser/dsh-browser
 ├── scripts/                  ← ручная установка в DSH
-└── test/                     ← проверки (e2e, MCP, mouse, captcha, parse)
+└── test/                     ← проверки (e2e, MCP, mouse, captcha, parse, scrape)
 ```
 
 Всё, что нужно для запуска и установки, находится внутри архива. Chrome и Node.js —

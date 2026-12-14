@@ -1,11 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CaptchaManager } from './captcha.js';
+import { extractContent } from './content.js';
 import { ChromeController } from './chrome.js';
 import { HttpError, badRequest, notFound } from './errors.js';
 import { HumanMouse } from './human.js';
 import { extensionForMime, imageInfo } from './image-meta.js';
-import { collectImages, collectPage } from './parser.js';
+import { OcrService } from './ocr.js';
+import { collectFrames, collectImages, collectPage } from './parser.js';
+import { ProfileManager } from './profiles.js';
 import {
   mapLimit,
   rand,
@@ -72,7 +75,10 @@ export class BrowserSession {
   /** @param {ReturnType<import('./config.js').loadConfig>} config */
   constructor(config) {
     this.config = config;
+    this.profiles = new ProfileManager(config);
     this.chrome = new ChromeController(config);
+    this.ocrService = new OcrService(config);
+    this.tabSessionsDir = path.join(config.dataDir, 'tab-sessions');
     /** @type {Map<string, any>} */
     this.tabs = new Map();
     /** @type {WeakMap<any, any>} */
@@ -134,6 +140,8 @@ export class BrowserSession {
       humanMouse: new HumanMouse(page),
       lastCaptchaClickAt: 0,
       lastActionAt: 0,
+      headers: null,
+      bodyCount: 0,
     };
     this.tabs.set(id, tab);
     this.pageTabs.set(page, tab);
@@ -168,10 +176,36 @@ export class BrowserSession {
         entry.status = response.status();
         entry.mimeType = response.headers()['content-type'] ?? null;
       }
+      const responseHeaders = response.headers();
+      if (entry) entry.responseHeaders = responseHeaders;
+      if (this.config.captureNetworkBodies && ['xhr', 'fetch', 'document'].includes(response.request().resourceType())) {
+        const contentType = String(responseHeaders['content-type'] ?? '');
+        const textish = /json|text|xml|javascript|html|graphql/i.test(contentType);
+        const declared = Number(responseHeaders['content-length'] || 0);
+        if (
+          textish &&
+          declared <= this.config.maxNetworkBodyBytes &&
+          entry &&
+          tab.bodyCount < this.config.maxNetworkBodyEntries
+        ) {
+          tab.bodyCount += 1;
+          response
+            .body()
+            .then((buffer) => {
+              if (Buffer.byteLength(buffer) > this.config.maxNetworkBodyBytes) return;
+              const text = buffer.toString('utf8');
+              entry.body = text.slice(0, this.config.maxNetworkBodyChars);
+              entry.bodyBytes = buffer.length;
+              entry.bodyTruncated = text.length > this.config.maxNetworkBodyChars;
+            })
+            .catch(() => {});
+        }
+      }
       if (response.request().resourceType() === 'document' && response.frame() === page.mainFrame()) {
         tab.mainResponse = response;
         tab.status = response.status();
-        tab.contentType = response.headers()['content-type'] ?? null;
+        tab.headers = responseHeaders;
+        tab.contentType = responseHeaders['content-type'] ?? null;
         tab.rawHtml = null;
         tab.rawHtmlError = null;
         // Body is only guaranteed briefly; grab it while the response is alive.
@@ -696,6 +730,7 @@ export class BrowserSession {
     minWidth = 0,
     minHeight = 0,
     includeBackground = true,
+    directory,
   } = {}) {
     const tab = await this.getTab(tabId);
     const collected = await collectImages(tab.page, {
@@ -709,7 +744,7 @@ export class BrowserSession {
     if (download) {
       const candidates = collected.images.slice(0, Math.max(0, Number(maxDownloads) || 10));
       const results = await mapLimit(candidates, 4, async (item) => {
-        const saved = await this.#downloadOneImage(tab, { url: item.url, alt: item.alt });
+        const saved = await this.#downloadOneImage(tab, { url: item.url, alt: item.alt }, { directory });
         return { index: item.index, ...saved };
       });
       results.forEach((result, position) => {
@@ -721,7 +756,7 @@ export class BrowserSession {
     return {
       tabId: tab.id,
       ...collected,
-      imagesDir: this.config.imagesDir,
+      imagesDir: directory ? path.resolve(String(directory)) : this.config.imagesDir,
       downloaded,
       errors,
     };
@@ -844,7 +879,9 @@ export class BrowserSession {
     }
     base = base.replace(/\.[a-z0-9]{1,6}$/i, '') || 'image';
     const extension = extensionForMime(mime);
-    const file = uniquePath(this.config.imagesDir, `${base}-${sha1(url).slice(0, 8)}`, `.${extension}`);
+    const targetDir = options.directory ? path.resolve(String(options.directory)) : this.config.imagesDir;
+    await fs.mkdir(targetDir, { recursive: true });
+    const file = uniquePath(targetDir, `${base}-${sha1(url).slice(0, 8)}`, `.${extension}`);
     await fs.writeFile(file, fetched.buffer);
     return {
       url,
@@ -859,7 +896,146 @@ export class BrowserSession {
     };
   }
 
-  async screenshot({ tabId, fullPage = false, selector, inline = false, format, quality } = {}) {
+  async #annotatePage(tab, { fullPage = false, scopeSelector, maxMarks = 60 } = {}) {
+    return tab.page.evaluate(
+      (opts) => {
+        document.getElementById('__aib_marks_root')?.remove();
+        const boxFor = (rect) => ({
+          x: Math.round(rect.x),
+          y: Math.round(rect.y),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
+        const labelFor = (element) => {
+          const tag = element.tagName.toLowerCase();
+          if (tag === 'input' || tag === 'textarea') {
+            return (
+              element.getAttribute('aria-label') ||
+              element.getAttribute('placeholder') ||
+              element.getAttribute('name') ||
+              String(element.value ?? '')
+            );
+          }
+          if (tag === 'select') return element.selectedOptions?.[0]?.textContent || '';
+          return element.innerText || element.textContent || '';
+        };
+        const roots = opts.scopeSelector
+          ? [...document.querySelectorAll(opts.scopeSelector)]
+          : [document];
+        const nodes = [];
+        const seen = new Set();
+        for (const root of roots) {
+          for (const element of root.querySelectorAll(opts.selector)) {
+            if (seen.has(element)) continue;
+            seen.add(element);
+            nodes.push(element);
+          }
+        }
+        document.querySelectorAll('[data-aib-ref]').forEach((el) => el.removeAttribute('data-aib-ref'));
+        const overlay = document.createElement('div');
+        overlay.id = '__aib_marks_root';
+        Object.assign(overlay.style, {
+          position: opts.fullPage ? 'absolute' : 'fixed',
+          left: '0',
+          top: '0',
+          width: opts.fullPage ? `${document.documentElement.scrollWidth}px` : '0',
+          height: opts.fullPage ? `${document.documentElement.scrollHeight}px` : '0',
+          pointerEvents: 'none',
+          zIndex: '2147483647',
+        });
+        const marks = [];
+        let counter = 0;
+        for (const element of nodes) {
+          if (marks.length >= opts.maxMarks) break;
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          if (
+            rect.width < 2 ||
+            rect.height < 2 ||
+            style.visibility === 'hidden' ||
+            style.display === 'none' ||
+            Number(style.opacity) === 0
+          ) {
+            continue;
+          }
+          const inViewport =
+            rect.bottom > 0 &&
+            rect.right > 0 &&
+            rect.top < innerHeight &&
+            rect.left < innerWidth;
+          if (!opts.fullPage && !inViewport) continue;
+          const label = String(labelFor(element)).replace(/\s+/g, ' ').trim().slice(0, 120);
+          const ref = `e${++counter}`;
+          element.setAttribute('data-aib-ref', ref);
+          const x = opts.fullPage ? rect.left + scrollX : rect.left;
+          const y = opts.fullPage ? rect.top + scrollY : rect.top;
+          const box = document.createElement('div');
+          Object.assign(box.style, {
+            position: opts.fullPage ? 'absolute' : 'fixed',
+            left: `${x}px`,
+            top: `${y}px`,
+            width: `${rect.width}px`,
+            height: `${rect.height}px`,
+            border: '2px solid #ff2d2d',
+            background: 'rgba(255, 45, 45, 0.08)',
+            boxSizing: 'border-box',
+            pointerEvents: 'none',
+          });
+          const badge = document.createElement('span');
+          badge.textContent = String(counter);
+          Object.assign(badge.style, {
+            position: 'absolute',
+            left: '-2px',
+            top: '-18px',
+            background: '#d50000',
+            color: '#fff',
+            font: 'bold 11px/16px ui-monospace, monospace',
+            padding: '1px 4px',
+            borderRadius: '3px',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+          });
+          box.appendChild(badge);
+          overlay.appendChild(box);
+          marks.push({
+            mark: counter,
+            ref,
+            tag: element.tagName.toLowerCase(),
+            label,
+            bbox: boxFor({ x, y, width: rect.width, height: rect.height }),
+            inViewport,
+          });
+        }
+        document.documentElement.appendChild(overlay);
+        return { marks, count: marks.length, fullPage: opts.fullPage };
+      },
+      {
+        selector: INTERACTIVE_SELECTOR,
+        scopeSelector: scopeSelector || null,
+        fullPage: Boolean(fullPage),
+        maxMarks: Math.min(300, Math.max(1, Number(maxMarks) || 60)),
+      },
+    );
+  }
+
+  async #removeAnnotations(tab) {
+    await tab.page
+      .evaluate(() => {
+        document.getElementById('__aib_marks_root')?.remove();
+      })
+      .catch(() => {});
+  }
+
+  async screenshot({
+    tabId,
+    fullPage = false,
+    selector,
+    inline = false,
+    format,
+    quality,
+    annotate = false,
+    maxMarks = 60,
+  } = {}) {
     const tab = await this.getTab(tabId);
     const type = ['jpeg', 'jpg'].includes(String(format ?? '').toLowerCase()) ? 'jpeg' : 'png';
     const extension = type === 'jpeg' ? 'jpg' : 'png';
@@ -872,20 +1048,36 @@ export class BrowserSession {
       screenshotOptions.quality = Math.min(100, Math.max(1, Number(quality) || 90));
     }
     let size = null;
-    if (selector) {
-      const locator = tab.page.locator(selector).first();
-      await locator.screenshot({ ...screenshotOptions, timeout: this.config.defaultTimeoutMs });
-      size = await locator.evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return { width: Math.round(r.width), height: Math.round(r.height) };
-      });
-    } else {
-      await tab.page.screenshot({ ...screenshotOptions, fullPage: Boolean(fullPage) });
-      size = await tab.page.evaluate(() => ({
-        width: window.innerWidth,
-        height: window.innerHeight,
-        fullHeight: Math.round(document.documentElement.scrollHeight),
-      }));
+    let annotation = null;
+    try {
+      if (selector) {
+        const locator = tab.page.locator(selector).first();
+        await locator.scrollIntoViewIfNeeded().catch(() => {});
+        if (annotate) {
+          annotation = await this.#annotatePage(tab, {
+            fullPage: false,
+            scopeSelector: selector,
+            maxMarks,
+          });
+        }
+        await locator.screenshot({ ...screenshotOptions, timeout: this.config.defaultTimeoutMs });
+        size = await locator.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        });
+      } else {
+        if (annotate) {
+          annotation = await this.#annotatePage(tab, { fullPage: Boolean(fullPage), maxMarks });
+        }
+        await tab.page.screenshot({ ...screenshotOptions, fullPage: Boolean(fullPage) });
+        size = await tab.page.evaluate(() => ({
+          width: window.innerWidth,
+          height: window.innerHeight,
+          fullHeight: Math.round(document.documentElement.scrollHeight),
+        }));
+      }
+    } finally {
+      if (annotation) await this.#removeAnnotations(tab);
     }
     const stat = await fs.stat(file);
     const result = {
@@ -897,6 +1089,8 @@ export class BrowserSession {
       mimeType: type === 'jpeg' ? 'image/jpeg' : 'image/png',
       viewport: size,
       url: tab.page.url(),
+      annotated: Boolean(annotation),
+      ...(annotation ? { annotations: annotation.marks, annotationCount: annotation.count } : {}),
     };
     if (inline) result.base64 = (await fs.readFile(file)).toString('base64');
     return result;
@@ -983,17 +1177,25 @@ export class BrowserSession {
     };
   }
 
-  async network({ tabId, limit = 100, filter, includeStatic = true } = {}) {
+  async network({ tabId, limit = 100, filter, includeStatic = true, includeBodies = true } = {}) {
     const tab = await this.getTab(tabId);
     let list = tab.requests;
     if (!includeStatic) list = list.filter((entry) => ['document', 'xhr', 'fetch', 'script'].includes(entry.resourceType));
     if (filter) list = list.filter((entry) => entry.url.includes(String(filter)));
     const capped = Math.max(1, Math.min(Number(limit) || 100, 500));
+    const requests = list.slice(-capped).map((entry) => {
+      const { body, responseHeaders, ...rest } = entry;
+      return {
+        ...rest,
+        ...(includeBodies && body !== undefined ? { body } : {}),
+        ...(responseHeaders ? { responseHeaders } : {}),
+      };
+    });
     return {
       tabId: tab.id,
       url: tab.page.url(),
       total: list.length,
-      requests: list.slice(-capped),
+      requests,
     };
   }
 
@@ -1365,7 +1567,581 @@ export class BrowserSession {
     };
   }
 
+  #resetTabs() {
+    this.tabs.clear();
+    this.activeTabId = null;
+    this.pageTabs = new WeakMap();
+    this.contexts = new WeakMap();
+  }
+
+  #sessionName(name) {
+    const value = safeFilename(String(name ?? ''), '');
+    if (!value || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) {
+      throw badRequest('session name must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}');
+    }
+    return value;
+  }
+
+  /**
+   * Attach to any already-running Chrome/Chromium DevTools endpoint, or detach
+   * without closing the foreign browser. No account or provider is assumed.
+   */
+  async attach({ action = 'attach', cdpUrl, host = '127.0.0.1', port } = {}) {
+    const chosen = String(action || 'attach').toLowerCase();
+    if (chosen === 'status') {
+      return { chrome: await this.chrome.status(), profile: this.profiles.current() };
+    }
+    if (chosen === 'detach') {
+      await this.chrome.detach();
+      this.#resetTabs();
+      return { attached: false, chrome: await this.chrome.status(), profile: this.profiles.current() };
+    }
+    if (chosen !== 'attach') throw badRequest(`unsupported attach action: ${action}`);
+    const target = cdpUrl || (port ? `http://${host}:${port}` : '');
+    if (!target) throw badRequest('cdpUrl or port is required to attach');
+    if (this.chrome.attached) await this.chrome.detach();
+    else await this.chrome.quit();
+    this.#resetTabs();
+    await this.chrome.attach(target);
+    await this.ensure();
+    return {
+      attached: true,
+      chrome: await this.chrome.status(),
+      tabs: await this.tabsList(),
+      profile: this.profiles.current(),
+    };
+  }
+
+  /** Generic Chrome profile management (user-data-dir, not account-specific). */
+  async profilesAction({ action = 'list', name, sourceDir, force = false } = {}) {
+    const chosen = String(action || 'list').toLowerCase();
+    if (chosen === 'list') {
+      return { ...this.profiles.list(), chrome: await this.chrome.status() };
+    }
+    if (chosen === 'current') {
+      return { current: this.profiles.current(), chrome: await this.chrome.status() };
+    }
+    if (chosen === 'create') {
+      const created = this.profiles.create(name);
+      return { created, current: this.profiles.current() };
+    }
+    if (chosen === 'import') {
+      const imported = await this.profiles.import(sourceDir, name, { force: Boolean(force) });
+      return { imported, current: this.profiles.current() };
+    }
+    if (chosen === 'use') {
+      const valid = name === 'default' ? 'default' : this.profiles.validateName(name);
+      await this.chrome.quit();
+      this.#resetTabs();
+      const current = this.profiles.use(valid);
+      return {
+        current,
+        chrome: await this.chrome.status(),
+        next: 'call browser_open to launch Chrome with this profile',
+      };
+    }
+    if (chosen === 'remove') {
+      const removed = await this.profiles.remove(name);
+      return { removed, current: this.profiles.current() };
+    }
+    throw badRequest(`unsupported profile action: ${action} (use list, current, create, use, import, remove)`);
+  }
+
+  /** Save/restore the open tab set. Cookies and logins live in the profile. */
+  async sessionsAction({ action = 'list', name, replace = false } = {}) {
+    const chosen = String(action || 'list').toLowerCase();
+    if (chosen === 'save') {
+      const sessionName = this.#sessionName(name);
+      const tabs = await this.tabsList();
+      await fs.mkdir(this.tabSessionsDir, { recursive: true });
+      const file = path.join(this.tabSessionsDir, `${sessionName}.json`);
+      const payload = {
+        name: sessionName,
+        savedAt: new Date().toISOString(),
+        profile: this.profiles.current(),
+        mode: this.chrome.attached ? 'attached' : 'managed',
+        activeIndex: Math.max(0, tabs.findIndex((tab) => tab.active)),
+        tabs: tabs.map((tab) => ({ url: tab.url, title: tab.title })),
+      };
+      await fs.writeFile(file, JSON.stringify(payload, null, 2));
+      return { saved: payload, path: file };
+    }
+    if (chosen === 'list') {
+      let files = [];
+      try {
+        files = (await fs.readdir(this.tabSessionsDir)).filter((file) => file.endsWith('.json'));
+      } catch {
+        /* no directory yet */
+      }
+      const sessions = [];
+      for (const file of files) {
+        try {
+          const data = JSON.parse(await fs.readFile(path.join(this.tabSessionsDir, file), 'utf8'));
+          sessions.push({
+            name: data.name,
+            savedAt: data.savedAt,
+            tabs: data.tabs?.length ?? 0,
+            activeUrl: data.tabs?.[data.activeIndex]?.url,
+            profile: data.profile?.name,
+            mode: data.mode,
+          });
+        } catch {
+          /* ignore malformed */
+        }
+      }
+      sessions.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+      return { sessions };
+    }
+    if (chosen === 'delete') {
+      const sessionName = this.#sessionName(name);
+      await fs.rm(path.join(this.tabSessionsDir, `${sessionName}.json`), { force: true });
+      return { deleted: sessionName };
+    }
+    if (chosen === 'restore') {
+      const sessionName = this.#sessionName(name);
+      const file = path.join(this.tabSessionsDir, `${sessionName}.json`);
+      const data = JSON.parse(await fs.readFile(file, 'utf8'));
+      await this.ensure();
+      const oldIds = [...this.tabs.keys()];
+      const restored = [];
+      for (const tab of data.tabs ?? []) {
+        try {
+          const opened = await this.open({ url: tab.url, newTab: true });
+          restored.push(opened.tab.id);
+        } catch (error) {
+          restored.push({ url: tab.url, error: String(error?.message ?? error) });
+        }
+      }
+      if (replace) {
+        for (const id of oldIds) {
+          if (!restored.includes(id)) await this.closeTab({ tabId: id }).catch(() => {});
+        }
+      }
+      const activeId = restored[Math.min(data.activeIndex ?? 0, restored.length - 1)];
+      if (typeof activeId === 'string' && this.tabs.has(activeId)) await this.selectTab({ tabId: activeId });
+      return { restored: data.name, tabs: await this.tabsList(), replaced: Boolean(replace) };
+    }
+    throw badRequest(`unsupported session action: ${action} (use save, list, restore, delete)`);
+  }
+
+  /** OCR the current page/element or an arbitrary local image. */
+  async ocr({ tabId, selector, fullPage = false, imagePath, lang, psm } = {}) {
+    let imageFile = null;
+    let tab = null;
+    let screenshotPath = null;
+    let buffer;
+    if (imagePath) {
+      imageFile = path.resolve(String(imagePath));
+      buffer = await fs.readFile(imageFile);
+    } else {
+      tab = await this.getTab(tabId);
+      const shot = await this.screenshot({ tabId: tab.id, selector, fullPage: Boolean(fullPage) });
+      screenshotPath = shot.path;
+      imageFile = shot.path;
+      buffer = await fs.readFile(shot.path);
+    }
+    const recognized = await this.ocrService.recognize(buffer, { lang, psm });
+    return {
+      tabId: tab?.id,
+      imagePath: imageFile,
+      screenshotPath,
+      bytes: buffer.length,
+      ...recognized,
+    };
+  }
+
+  async #uniqueDirectory(base) {
+    let candidate = base;
+    let index = 2;
+    while (true) {
+      try {
+        await fs.access(candidate);
+        candidate = `${base}-${index++}`;
+      } catch {
+        return candidate;
+      }
+    }
+  }
+
+  /**
+   * Comprehensive page scrape: raw HTML, DOM, text, readability Markdown,
+   * structured parse, frames, shadow roots, images, network bodies, cookies,
+   * headers and screenshot into one directory with a manifest.
+   */
+  async scrape({
+    tabId,
+    url,
+    newTab = false,
+    scrollToLoad = false,
+    maxScrolls = 10,
+    scrollDelayMs = 350,
+    waitForSelector,
+    waitMs = 0,
+    includeHtml = true,
+    includeDom = true,
+    includeText = true,
+    includeMarkdown = true,
+    includeParse = true,
+    includeImages = true,
+    includeFrames = true,
+    includeNetwork = true,
+    includeNetworkBodies = true,
+    includeCookies = true,
+    includeScreenshot = true,
+    fullPage = false,
+    annotate = false,
+    downloadImages = false,
+    maxImages = 100,
+    maxNetwork = 200,
+    save = true,
+    directory,
+    inline = false,
+  } = {}) {
+    let tab;
+    if (url) {
+      const opened = await this.open({ url, newTab: Boolean(newTab) });
+      tab = await this.getTab(opened.tab.id);
+    } else {
+      tab = await this.getTab(tabId);
+    }
+    if (waitForSelector) {
+      await tab.page.waitForSelector(waitForSelector, { timeout: this.config.defaultTimeoutMs }).catch(() => {});
+    }
+    if (scrollToLoad) {
+      for (let i = 0; i < Math.max(1, Number(maxScrolls) || 10); i++) {
+        const before = await tab.page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+        await tab.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)).catch(() => {});
+        await sleep(Math.max(0, Number(scrollDelayMs) || 0));
+        await tab.page.waitForLoadState('networkidle', { timeout: 1_500 }).catch(() => {});
+        const after = await tab.page.evaluate(() => document.documentElement.scrollHeight).catch(() => before);
+        if (after <= before && i > 0) break;
+      }
+      await tab.page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+      await sleep(200);
+    }
+    if (waitMs) await sleep(Math.min(60_000, Math.max(0, Number(waitMs) || 0)));
+
+    const targetUrl = tab.page.url();
+    const baseDir = directory
+      ? path.isAbsolute(String(directory))
+        ? path.resolve(String(directory))
+        : path.resolve(this.config.scrapesDir, String(directory))
+      : path.resolve(this.config.scrapesDir, `${timestampSlug()}-${safeHost(targetUrl)}`);
+    const outDir = save ? await this.#uniqueDirectory(baseDir) : null;
+    if (save && outDir) await fs.mkdir(outDir, { recursive: true });
+    const warnings = [];
+    const attempt = async (label, fn, fallback = null) => {
+      try {
+        return await fn();
+      } catch (error) {
+        warnings.push({ part: label, error: String(error?.message ?? error) });
+        return fallback;
+      }
+    };
+    const html = includeHtml || !save ? await attempt('html', () => this.source({ tabId: tab.id, format: 'html', save: false })) : null;
+    const dom = includeDom || includeMarkdown ? await attempt('dom', () => this.source({ tabId: tab.id, format: 'dom', save: false })) : null;
+    const text = includeText ? await attempt('text', () => this.source({ tabId: tab.id, format: 'text', save: false })) : null;
+    const content =
+      includeMarkdown
+        ? extractContent(dom?.content ?? text?.content ?? '', targetUrl)
+        : null;
+    const parsed = includeParse
+      ? await attempt('parse', () => this.parse({
+          tabId: tab.id,
+          includeMeta: true,
+          includeText: true,
+          includeLinks: true,
+          includeImages: false,
+          includeTables: true,
+          includeForms: true,
+          includeJsonLd: true,
+          maxImages,
+          save: false,
+        }))
+      : null;
+    const frames = includeFrames ? await attempt('frames', () => collectFrames(tab.page, { maxTextChars: 4_000 })) : null;
+    let images = null;
+    let imageDirectory = null;
+    if (includeImages || downloadImages) {
+      imageDirectory = save && outDir ? path.join(outDir, 'images') : undefined;
+      images = await attempt('images', () =>
+        this.images({
+          tabId: tab.id,
+          maxImages,
+          download: Boolean(downloadImages),
+          includeBackground: true,
+          directory: imageDirectory,
+        }),
+      );
+    }
+    if (includeNetwork) await sleep(200);
+    const network = includeNetwork
+      ? await attempt('network', () =>
+          this.network({ tabId: tab.id, limit: maxNetwork, includeBodies: includeNetworkBodies }),
+        )
+      : null;
+    const cookies = includeCookies ? await attempt('cookies', () => this.cookies({ tabId: tab.id })) : null;
+    const shot = includeScreenshot
+      ? await attempt('screenshot', () =>
+          this.screenshot({ tabId: tab.id, fullPage: Boolean(fullPage), annotate: Boolean(annotate) }),
+        )
+      : null;
+
+    const files = {};
+    const writeFile = async (name, value) => {
+      if (!save || !outDir || value === null || value === undefined) return null;
+      const file = path.join(outDir, name);
+      await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+      files[name] = file;
+      return file;
+    };
+    if (save) {
+      await writeFile('source.html', html?.content ?? null);
+      await writeFile('dom.html', dom?.content ?? null);
+      await writeFile('text.txt', text?.content ?? null);
+      if (content) {
+        await writeFile('article.json', content);
+        await writeFile('article.md', content.markdown);
+        await writeFile('full.md', content.fullMarkdown);
+      }
+      await writeFile('parse.json', parsed);
+      await writeFile('frames.json', frames);
+      await writeFile('images.json', images);
+      await writeFile('network.json', network);
+      await writeFile('cookies.json', cookies);
+    }
+    let bundleScreenshot = null;
+    if (shot && save && outDir) {
+      const extension = shot.format === 'jpeg' ? 'jpg' : 'png';
+      bundleScreenshot = path.join(outDir, `screenshot.${extension}`);
+      await fs.copyFile(shot.path, bundleScreenshot).catch(() => {});
+      if (bundleScreenshot) files[`screenshot.${extension}`] = bundleScreenshot;
+    }
+    const manifest = {
+      ok: true,
+      url: targetUrl,
+      finalUrl: targetUrl,
+      title: await tab.page.title().catch(() => ''),
+      status: tab.status,
+      contentType: tab.contentType,
+      headers: tab.headers,
+      capturedAt: new Date().toISOString(),
+      mode: this.chrome.attached ? 'attached' : 'managed',
+      profile: this.profiles.current(),
+      directory: outDir,
+      files,
+      counts: {
+        htmlChars: html?.chars ?? null,
+        domChars: dom?.chars ?? null,
+        textChars: text?.chars ?? null,
+        markdownChars: content?.markdown?.length ?? null,
+        fullMarkdownChars: content?.fullMarkdown?.length ?? null,
+        links: parsed?.links?.length ?? null,
+        tables: parsed?.tables?.length ?? null,
+        forms: parsed?.forms?.length ?? null,
+        images: images?.images?.length ?? null,
+        shadow: parsed?.shadow?.length ?? null,
+        frames: frames?.frames?.length ?? null,
+        network: network?.requests?.length ?? null,
+        downloadedImages: images?.downloaded?.length ?? null,
+      },
+      scrollToLoad: Boolean(scrollToLoad),
+      fullPage: Boolean(fullPage),
+      annotate: Boolean(annotate),
+      textPreview: text?.content?.slice(0, 4_000) ?? '',
+      markdownPreview: content?.markdown?.slice(0, 4_000) ?? '',
+      links: parsed?.links ?? [],
+      screenshotPath: bundleScreenshot ?? shot?.path ?? null,
+      screenshotSourcePath: shot?.path ?? null,
+      annotations: shot?.annotations,
+      networkBodies: includeNetworkBodies,
+      warnings,
+    };
+    if (save && outDir) {
+      const manifestPath = path.join(outDir, 'manifest.json');
+      await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+      files['manifest.json'] = manifestPath;
+    }
+    if (inline || !save) {
+      return {
+        ...manifest,
+        inline: true,
+        html: html?.content,
+        dom: dom?.content,
+        text: text?.content,
+        markdown: content?.markdown,
+        fullMarkdown: content?.fullMarkdown,
+        article: content,
+        parse: parsed,
+        frames,
+        images,
+        network,
+        cookies,
+        screenshot: shot,
+      };
+    }
+    return manifest;
+  }
+
+  /**
+   * Breadth-first crawl of a site or link list. Each page gets the full scrape
+   * bundle; same-domain, include/exclude regex and depth/page limits apply.
+   */
+  async crawl({
+    url,
+    urls,
+    maxPages = 5,
+    maxDepth = 1,
+    sameDomain = true,
+    delayMs = 800,
+    includePattern,
+    excludePattern,
+    linkSelector,
+    tabId,
+    newTab = true,
+    scrollToLoad = false,
+    waitForSelector,
+    waitMs = 0,
+    save = true,
+    directory,
+    ...scrapeOptions
+  } = {}) {
+    const starts = [...new Set([...(Array.isArray(urls) ? urls : []), ...(url ? [url] : [])].filter(Boolean))];
+    if (starts.length === 0) throw badRequest('url or urls is required');
+    const include = includePattern ? new RegExp(includePattern) : null;
+    const exclude = excludePattern ? new RegExp(excludePattern) : null;
+    const firstUrl = normalizeUrl(starts[0]);
+    const startHost = (() => {
+      try { return new URL(firstUrl).hostname; } catch { return null; }
+    })();
+    const baseDir = path.resolve(
+      this.config.scrapesDir,
+      directory || `${timestampSlug()}-crawl-${safeHost(firstUrl)}`,
+    );
+    const crawlDir = await this.#uniqueDirectory(baseDir);
+    if (save) await fs.mkdir(path.join(crawlDir, 'pages'), { recursive: true });
+    const queue = starts.map((value) => ({ url: normalizeUrl(value), depth: 0 }));
+    const visited = new Set(queue.map((item) => item.url));
+    const records = [];
+    const errors = [];
+    let pageTabId = tabId;
+    let ownsTab = false;
+    let first = true;
+    let processed = 0;
+
+    try {
+      while (queue.length > 0 && processed < Math.max(1, Number(maxPages) || 5)) {
+        const item = queue.shift();
+        if (first) {
+          if (tabId) {
+            pageTabId = tabId;
+            await this.navigate({ url: item.url, tabId: pageTabId, waitUntil: 'domcontentloaded' });
+          } else {
+            const opened = await this.open({ url: item.url, newTab: Boolean(newTab) });
+            pageTabId = opened.tab.id;
+            ownsTab = true;
+          }
+          first = false;
+        } else {
+          await this.navigate({ url: item.url, tabId: pageTabId, waitUntil: 'domcontentloaded' });
+        }
+        const pageDir = save
+          ? path.join(crawlDir, 'pages', `${String(processed).padStart(3, '0')}-${safeHost(item.url)}`)
+          : undefined;
+        let result;
+        try {
+          result = await this.scrape({
+            tabId: pageTabId,
+            scrollToLoad,
+            waitForSelector,
+            waitMs,
+            save,
+            directory: pageDir,
+            includeImages: scrapeOptions.includeImages ?? false,
+            includeScreenshot: scrapeOptions.includeScreenshot ?? false,
+            ...scrapeOptions,
+            includeParse: true,
+          });
+        } catch (error) {
+          errors.push({ url: item.url, depth: item.depth, error: String(error?.message ?? error) });
+          processed += 1;
+          continue;
+        }
+        let links = result.links ?? [];
+        if (linkSelector) {
+          const selected = await this.getTab(pageTabId)
+            .then((tab) => tab.page.locator(linkSelector).evaluateAll((elements) => elements.map((el) => el.href).filter(Boolean)))
+            .catch(() => []);
+          if (selected.length > 0) links = selected;
+        }
+        let added = 0;
+        if (item.depth < maxDepth) {
+          for (const link of links) {
+            const href = typeof link === 'string' ? link : link?.href;
+            if (!href) continue;
+            let absolute;
+            try { absolute = new URL(href, item.url).href; } catch { continue; }
+            if (!/^https?:/i.test(absolute)) continue;
+            if (sameDomain && startHost) {
+              try {
+                if (new URL(absolute).hostname !== startHost) continue;
+              } catch {
+                continue;
+              }
+            }
+            if (include && !include.test(absolute)) continue;
+            if (exclude && exclude.test(absolute)) continue;
+            const key = absolute.split('#')[0];
+            if (visited.has(key)) continue;
+            visited.add(key);
+            queue.push({ url: key, depth: item.depth + 1 });
+            added += 1;
+          }
+        }
+        records.push({
+          url: item.url,
+          finalUrl: result.url,
+          depth: item.depth,
+          title: result.title,
+          directory: result.directory,
+          counts: result.counts,
+          discoveredLinks: added,
+          error: null,
+        });
+        if (save) {
+          await fs.appendFile(
+            path.join(crawlDir, 'index.jsonl'),
+            `${JSON.stringify(records[records.length - 1])}
+`,
+          );
+        }
+        processed += 1;
+        if (delayMs > 0 && queue.length > 0 && processed < maxPages) {
+          await sleep(Math.min(60_000, Number(delayMs) || 0));
+        }
+      }
+    } finally {
+      if (pageTabId && ownsTab) {
+        await this.closeTab({ tabId: pageTabId }).catch(() => {});
+      }
+    }
+    const summary = {
+      ok: errors.length === 0,
+      crawlDir: save ? crawlDir : null,
+      maxPages,
+      maxDepth,
+      visited: visited.size,
+      processed,
+      records,
+      errors,
+      files: save ? { index: path.join(crawlDir, 'index.jsonl') } : {},
+    };
+    if (save) await fs.writeFile(path.join(crawlDir, 'crawl.json'), JSON.stringify(summary, null, 2));
+    return summary;
+  }
+
   async shutdown() {
+    await this.ocrService.terminate().catch(() => {});
     await this.chrome.quit();
     this.tabs.clear();
     this.activeTabId = null;

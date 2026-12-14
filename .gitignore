@@ -26,3 +26,8 @@ assets/
 .repo-target/
 .ssh/
 .ssh-known_hosts
+scrapes/
+.browserd-v5-test/
+.browserd-v6-test/
+.profile-src/
+.tmp-attach-profile/

@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '0.4.0' },
+    { name: 'aibrowser', version: '0.5.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -103,6 +103,141 @@ export function createMcpServer(client, config) {
       },
     },
     wrap(async (args) => json(await call('POST', '/v1/captcha', args))),
+  );
+
+  server.registerTool(
+    'browser_scrape',
+    {
+      title: 'Scrape page',
+      description:
+        'Full page scrape into one directory: raw HTML, DOM, text, readability Markdown, structured parse, frames, shadow roots, ' +
+        'images, network bodies, cookies, headers and screenshot. Returns a manifest plus links; files are saved under scrapes/.',
+      inputSchema: {
+        tabId: z.string().optional(),
+        url: z.string().optional().describe('Navigate first; otherwise scrape the active tab.'),
+        newTab: z.boolean().optional(),
+        scrollToLoad: z.boolean().optional().describe('Scroll to the bottom repeatedly to trigger lazy/infinite content.'),
+        maxScrolls: z.number().int().min(1).max(100).optional(),
+        scrollDelayMs: z.number().int().min(0).max(10_000).optional(),
+        waitForSelector: z.string().optional(),
+        waitMs: z.number().int().min(0).max(60_000).optional(),
+        includeHtml: z.boolean().optional(),
+        includeDom: z.boolean().optional(),
+        includeText: z.boolean().optional(),
+        includeMarkdown: z.boolean().optional(),
+        includeParse: z.boolean().optional(),
+        includeImages: z.boolean().optional(),
+        includeFrames: z.boolean().optional(),
+        includeNetwork: z.boolean().optional(),
+        includeNetworkBodies: z.boolean().optional(),
+        includeCookies: z.boolean().optional(),
+        includeScreenshot: z.boolean().optional(),
+        fullPage: z.boolean().optional(),
+        annotate: z.boolean().optional(),
+        downloadImages: z.boolean().optional(),
+        maxImages: z.number().int().min(0).max(1000).optional(),
+        maxNetwork: z.number().int().min(1).max(500).optional(),
+        save: z.boolean().optional().describe('Default true; false returns content inline.'),
+        directory: z.string().optional(),
+        inline: z.boolean().optional(),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/scrape', args))),
+  );
+
+  server.registerTool(
+    'browser_crawl',
+    {
+      title: 'Crawl pages',
+      description:
+        'Breadth-first crawl from one or more URLs, scraping each page into its own directory. Same-domain and depth/page limits, ' +
+        'include/exclude regex, optional link selector, delay. Writes crawl.json and index.jsonl.',
+      inputSchema: {
+        url: z.string().optional(),
+        urls: z.array(z.string()).optional(),
+        maxPages: z.number().int().min(1).max(500).optional().describe('Default 5.'),
+        maxDepth: z.number().int().min(0).max(10).optional().describe('Default 1.'),
+        sameDomain: z.boolean().optional(),
+        delayMs: z.number().int().min(0).max(60_000).optional().describe('Default 800.'),
+        includePattern: z.string().optional().describe('Regex; link must match.'),
+        excludePattern: z.string().optional().describe('Regex; matching links are skipped.'),
+        linkSelector: z.string().optional(),
+        scrollToLoad: z.boolean().optional(),
+        waitForSelector: z.string().optional(),
+        waitMs: z.number().int().min(0).max(60_000).optional(),
+        save: z.boolean().optional(),
+        directory: z.string().optional(),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/crawl', args))),
+  );
+
+  server.registerTool(
+    'browser_attach',
+    {
+      title: 'Attach to Chrome',
+      description:
+        'Attach to any already-running Chrome/Chromium reaching its DevTools endpoint (real profile, logins, OSINT identities). ' +
+        'No account provider required. detach leaves the foreign browser open; status reports the current mode.',
+      inputSchema: {
+        action: z.enum(['attach', 'detach', 'status']).optional().describe('Default attach.'),
+        cdpUrl: z.string().optional().describe('e.g. http://127.0.0.1:9222'),
+        host: z.string().optional().describe('Default 127.0.0.1.'),
+        port: z.number().int().min(1).max(65535).optional().describe('CDP port; alternative to cdpUrl.'),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/attach', args))),
+  );
+
+  server.registerTool(
+    'browser_profiles',
+    {
+      title: 'Chrome profiles',
+      description:
+        'Generic Chrome user-data-dir management: list, current, create, use, import (from a local Chrome profile), remove. ' +
+        'Profiles hold cookies/localStorage/logins but are not tied to any account or provider.',
+      inputSchema: {
+        action: z.enum(['list', 'current', 'create', 'use', 'import', 'remove']).optional().describe('Default list.'),
+        name: z.string().optional().describe('Profile name (not for default; [A-Za-z0-9._-], max 64).'),
+        sourceDir: z.string().optional().describe('Chrome user-data-dir (with Default/) or a single profile dir, for import.'),
+        force: z.boolean().optional().describe('Replace an existing profile on import.'),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/profiles', args))),
+  );
+
+  server.registerTool(
+    'browser_sessions',
+    {
+      title: 'Tab sessions',
+      description:
+        'Save, list, restore or delete sets of open tabs. Cookies and logins are in the profile; this stores the tab URLs.',
+      inputSchema: {
+        action: z.enum(['save', 'list', 'restore', 'delete']).optional().describe('Default list.'),
+        name: z.string().optional().describe('Session name ([A-Za-z0-9._-], max 64).'),
+        replace: z.boolean().optional().describe('restore: close tabs that existed before the restore.'),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/sessions', args))),
+  );
+
+  server.registerTool(
+    'browser_ocr',
+    {
+      title: 'OCR',
+      description:
+        'OCR the current page/element screenshot or an imagePath file. Bundled Tesseract data: eng, rus, hye; other languages fall back to tesseract.js download. ' +
+        'Returns text, confidence, line boxes and the screenshot path.',
+      inputSchema: {
+        tabId: z.string().optional(),
+        selector: z.string().optional().describe('OCR a screenshot of this element.'),
+        fullPage: z.boolean().optional(),
+        imagePath: z.string().optional().describe('OCR an existing local image instead of the page.'),
+        lang: z.string().optional().describe('Default eng+rus+hye.'),
+        psm: z.number().int().min(0).max(13).optional().describe('Tesseract page segmentation mode.'),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/ocr', args))),
   );
 
   server.registerTool(
@@ -299,15 +434,18 @@ export function createMcpServer(client, config) {
         inline: z.boolean().optional(),
         format: z.enum(['png', 'jpeg']).optional().describe('Default png.'),
         quality: z.number().int().min(1).max(100).optional().describe('JPEG quality.'),
+        annotate: z.boolean().optional().describe('Draw numbered boxes over interactive elements; annotations map numbers to refs/bboxes.'),
+        maxMarks: z.number().int().min(1).max(300).optional().describe('Default 60.'),
       },
     },
     wrap(async (args) => {
       const result = await call('POST', '/v1/screenshot', args);
       if (args?.inline && result.base64) {
+        const { base64, ...metadata } = result;
         return {
           content: [
-            { type: 'image', data: result.base64, mimeType: result.mimeType || 'image/png' },
-            { type: 'text', text: `Screenshot saved to ${result.path} (${result.bytes} bytes)` },
+            { type: 'image', data: base64, mimeType: result.mimeType || 'image/png' },
+            { type: 'text', text: JSON.stringify(metadata, null, 2) },
           ],
         };
       }
@@ -360,6 +498,7 @@ export function createMcpServer(client, config) {
         limit: z.number().int().min(1).max(500).optional().describe('Default 100.'),
         filter: z.string().optional().describe('Only URLs containing this substring.'),
         includeStatic: z.boolean().optional().describe('Include images/fonts/css (default true).'),
+        includeBodies: z.boolean().optional().describe('Include captured XHR/fetch/document response bodies (default true).'),
       },
     },
     wrap(async (args) => json(await call('GET', '/v1/network', null, { query: args }))),

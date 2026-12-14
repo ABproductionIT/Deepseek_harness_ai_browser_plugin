@@ -1,7 +1,7 @@
 # @aibrowser/dsh-browser
 
 Устанавливаемый bundle-плагин DeepSeek Harness для сервиса `AI_BROWSER`. Host-часть регистрирует
-20 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
+26 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
 
 Bundle не имеет собственных npm-зависимостей: `plugin/index.js` вызывает локальный REST и при
 необходимости запускает `bin/browserd.js` из корня checkout.
@@ -48,10 +48,12 @@ Bundle объявляет `dsh.bundle.patch` → `cordis.patch.yml`; слой в
 
 ## Инструменты
 
-`browser_open`, `browser_navigate`, `browser_search`, `browser_captcha`, `browser_snapshot`,
-`browser_source`, `browser_parse`, `browser_images`, `browser_download_image`, `browser_click`,
-`browser_type`, `browser_press`, `browser_scroll`, `browser_screenshot`, `browser_tabs`,
-`browser_close`, `browser_eval`, `browser_network`, `browser_console`, `browser_wait`.
+`browser_open`, `browser_navigate`, `browser_search`, `browser_captcha`, `browser_scrape`,
+`browser_crawl`, `browser_attach`, `browser_profiles`, `browser_sessions`, `browser_ocr`,
+`browser_snapshot`, `browser_source`, `browser_parse`, `browser_images`, `browser_download_image`,
+`browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_screenshot`,
+`browser_tabs`, `browser_close`, `browser_eval`, `browser_network`, `browser_console`,
+`browser_wait`.
 
 Подробности и REST API — в [корневом README](../README.md).
 

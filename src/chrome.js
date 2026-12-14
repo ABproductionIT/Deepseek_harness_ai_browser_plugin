@@ -43,9 +43,9 @@ function tailFile(file, lines = 25) {
 }
 
 /** True when a CDP endpoint answers /json/version. */
-export function probeCdp(port, timeoutMs = 800) {
+export function probeCdp(port, host = '127.0.0.1', timeoutMs = 800) {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/json/version', timeout: timeoutMs }, (res) => {
+    const req = http.get({ host, port, path: '/json/version', timeout: timeoutMs }, (res) => {
       let data = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => (data += chunk));
@@ -111,6 +111,7 @@ function chromeArgs(config, { noSandbox }) {
     `--window-size=${config.windowSize}`,
     '--window-position=40,40',
     `--lang=${config.lang}`,
+    ...(process.platform === 'linux' && process.env.DISPLAY ? ['--ozone-platform=x11'] : []),
     '--ignore-gpu-blocklist',
     '--enable-unsafe-swiftshader',
     '--disable-features=Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions,CalculateNativeWinOcclusion',
@@ -133,6 +134,39 @@ function chromeArgs(config, { noSandbox }) {
   return args;
 }
 
+/** Close Chrome through the DevTools Browser.close command (raw WebSocket). */
+function closeBrowserViaCdp(wsUrl) {
+  return new Promise((resolve) => {
+    if (!wsUrl || typeof WebSocket === 'undefined') {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch {
+      resolve(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch { /* ignore */ }
+      finish(false);
+    }, 4_000);
+    ws.onopen = () => {
+      try { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); } catch { finish(false); }
+    };
+    ws.onclose = () => finish(true);
+    ws.onerror = () => finish(false);
+  });
+}
+
 /**
  * Owns the real Google Chrome process and the Playwright CDP connection.
  * Chrome is launched once with a persistent profile and deliberately left
@@ -151,10 +185,19 @@ export class ChromeController {
     this.version = null;
     this.lastError = null;
     this.startedAt = null;
+    this.attached = false;
+    this.cdpUrl = null;
+    this.cdpHost = String(config.cdpHost ?? '127.0.0.1');
+    this.cdpPort = Number(config.cdpPort);
+    this.childPid = null;
+  }
+
+  #baseUrl() {
+    return this.cdpUrl ?? `http://${this.cdpHost}:${this.cdpPort}`;
   }
 
   async cdpInfo() {
-    const info = await probeCdp(this.config.cdpPort);
+    const info = await probeCdp(this.cdpPort, this.cdpHost);
     if (info) this.version = info.Browser ?? null;
     return info;
   }
@@ -174,8 +217,15 @@ export class ChromeController {
 
   async #connectOrLaunch() {
     const info = await this.cdpInfo();
+    if (!info && this.attached) {
+      throw new Error(`attached Chrome is not reachable at ${this.#baseUrl()}`);
+    }
     if (!info) await this.#launch();
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.config.cdpPort}`, {
+    return this.#connect();
+  }
+
+  async #connect() {
+    const browser = await chromium.connectOverCDP(this.#baseUrl(), {
       timeout: 30_000,
     });
     browser.on('disconnected', () => {
@@ -197,6 +247,69 @@ export class ChromeController {
     this.context = context;
     this.startedAt = new Date().toISOString();
     return browser;
+  }
+
+  /**
+   * Attach to any already-running Chrome/Chromium DevTools endpoint. The
+   * browser is not owned by browserd and is never closed by detach().
+   */
+  async attach(cdpUrl) {
+    let url = String(cdpUrl ?? '').trim();
+    if (!url) throw new Error('cdpUrl is required');
+    if (!/^https?:\/\//i.test(url)) url = `http://${url}`;
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('cdpUrl must use http(s)');
+    await this.disconnect();
+    this.attached = true;
+    this.cdpUrl = url.replace(/\/+$/, '');
+    this.cdpHost = parsed.hostname;
+    this.cdpPort = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80));
+    try {
+      return await this.#connect();
+    } catch (error) {
+      this.attached = false;
+      this.cdpUrl = null;
+      this.lastError = String(error?.message ?? error);
+      throw error;
+    }
+  }
+
+  /** Disconnect the Playwright CDP connection without closing Chrome. */
+  async disconnect() {
+    if (this.browser) {
+      await this.browser.close().catch(() => {});
+    }
+    this.browser = null;
+    this.context = null;
+  }
+
+  /** Disconnect and forget attached mode. */
+  async detach() {
+    await this.disconnect();
+    this.attached = false;
+    this.cdpUrl = null;
+    this.childPid = null;
+  }
+
+  async #closeChromeProcess() {
+    let info = await this.cdpInfo();
+    if (info?.webSocketDebuggerUrl) {
+      await closeBrowserViaCdp(info.webSocketDebuggerUrl).catch(() => {});
+      for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        info = await this.cdpInfo();
+        if (!info) break;
+      }
+    }
+    if (this.childPid) {
+      try {
+        process.kill(this.childPid, 0);
+        process.kill(this.childPid, 'SIGTERM');
+      } catch {
+        /* already gone */
+      }
+      this.childPid = null;
+    }
   }
 
   async #launch() {
@@ -233,6 +346,7 @@ export class ChromeController {
         env: process.env,
       });
       child.unref();
+      this.childPid = child.pid ?? null;
       fs.closeSync(logFd);
 
       let exited = null;
@@ -297,7 +411,11 @@ export class ChromeController {
       running: Boolean(info),
       connected: await this.isConnected(),
       browser: info?.Browser ?? this.version ?? null,
-      cdpPort: this.config.cdpPort,
+      cdpPort: this.cdpPort,
+      cdpHost: this.cdpHost,
+      cdpUrl: this.#baseUrl(),
+      attached: this.attached,
+      mode: this.attached ? 'attached' : 'managed',
       profileDir: this.config.profileDir,
       headless: wantsHeadless(this.config),
       noSandbox: this.noSandbox,
@@ -306,18 +424,16 @@ export class ChromeController {
     };
   }
 
-  /** Explicitly quit Chrome. Normal server shutdown keeps it alive. */
-  async quit() {
-    if (this.browser?.isConnected()) {
-      await this.browser.close().catch(() => {});
-    } else {
-      const info = await this.cdpInfo();
-      if (info?.webSocketDebuggerUrl) {
-        const browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.config.cdpPort}`).catch(() => null);
-        if (browser) await browser.close().catch(() => {});
-      }
-    }
-    this.browser = null;
-    this.context = null;
+  /**
+   * Close Chrome (managed mode) or only disconnect (attached mode). Pass
+   * closeChrome:true to force closing an explicitly attached browser.
+   */
+  async quit(options = {}) {
+    const closeChrome = options.closeChrome ?? !this.attached;
+    if (closeChrome) await this.#closeChromeProcess();
+    await this.disconnect();
+    this.attached = false;
+    this.cdpUrl = null;
+    this.childPid = null;
   }
 }

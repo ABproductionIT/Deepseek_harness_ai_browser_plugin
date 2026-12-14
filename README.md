@@ -1,11 +1,11 @@
-# AI Browser — настоящий Chrome как инструмент для DeepSeek Harness
+# AI Browser — полноценный scraping/OSINT на реальном Chrome для DeepSeek Harness
 
 Локальный браузерный сервис на базе **реального Google Chrome** (не headless-эмулятор) с тремя
 входами:
 
 1. **REST API** — `http://127.0.0.1:9333/v1/*`
 2. **MCP** — stdio (`bin/mcp-stdio.js`) и Streamable HTTP (`/mcp`)
-3. **Нативный tool-плагин DSH** — 20 инструментов `browser_*` прямо в DeepSeek Harness
+3. **Нативный tool-плагин DSH** — 26 инструментов `browser_*` прямо в DeepSeek Harness
 
 Главное: любая открытая страница доступна целиком — оригинальный HTML ответа, текущий DOM,
 видимый текст, скриншот, сетевой лог и консоль. Поиск в Google выполняется через настоящий
@@ -13,6 +13,31 @@
 человека, а если капча всё-таки появилась, сервис сам определяет её тип, нажимает чекбокс
 reCAPTCHA/hCaptcha/Turnstile и ждёт исчезновения; сложные image-челленджи остаются человеку
 в видимом окне.
+
+## Главная фича: scraping и parsing любой страницы
+
+Плагин не привязан к Google-аккаунту и не использует OAuth/облачные профили. `browser_profiles`
+работает с обычным локальным Chrome user-data-dir, `browser_attach` — с любым Chrome по CDP.
+Политик/фильтров по доменам и разрешений на действия внутри нет: это локальный OSINT-инструмент.
+
+`browser_scrape` сохраняет страницу одним пакетом в `scrapes/<timestamp>-<host>/`:
+
+- оригинальный `source.html` (ответ сервера) и `dom.html` (после JS);
+- `text.txt`, `article.md` (Readability + Markdown), `full.md`;
+- `parse.json`: meta/OG/Twitter, canonical, заголовки, ссылки, таблицы, формы, JSON-LD, RSS/Atom,
+  shadow DOM, `wordCount`;
+- `frames.json`: все доступные iframe с текстом, ссылками, таблицами и HTML;
+- `images.json` (img + CSS background) и опциональное скачивание в `images/`;
+- `network.json` с телами XHR/fetch/document-ответов (JSON API, GraphQL, HTML);
+- `cookies.json`, заголовки ответа, статус, `manifest.json`, скриншот (обычный или
+  аннотированный).
+
+`browser_crawl` обходит сайт в ширину: `maxPages`, `maxDepth`, `sameDomain`, `includePattern` /
+`excludePattern`, `linkSelector`, задержка; каждая страница получает такой же пакет, плюс
+`crawl.json` и `index.jsonl`. `scrollToLoad` догружает lazy/infinite-контент. `browser_ocr`
+распознаёт текст на скриншоте или файле (Tesseract: eng/rus/hye уже в комплекте). Для страниц с
+логинами — `browser_profiles` + `browser_attach` (любой Chrome user-data-dir / CDP, без привязки
+к Google или другому аккаунту).
 
 ```
 ┌──────────────────────┐     REST /v1      ┌──────────────────────┐
@@ -72,6 +97,12 @@ cookies. При следующем старте сервис подключае�
 | `browser_navigate` | Переход по URL, ждёт загрузку |
 | `browser_search` | Google / Bing / DuckDuckGo через реальный UI, структурированные результаты |
 | `browser_captcha` | Статус/клик чекбокса/ожидание капчи (`status`, `solve`, `wait`) |
+| `browser_scrape` | Полный пакет страницы: HTML, DOM, text, Markdown, parse, frames, shadow, images, network bodies, cookies, screenshot |
+| `browser_crawl` | BFS-краулинг сайта/списка URL с лимитами, regex-фильтрами и сохранением пакетов |
+| `browser_attach` | Подключиться к любому запущенному Chrome по CDP (`attach`/`detach`/`status`) |
+| `browser_profiles` | Управление Chrome user-data-dir: list/current/create/use/import/remove |
+| `browser_sessions` | Сохранить/восстановить набор вкладок |
+| `browser_ocr` | OCR скриншота, элемента или файла (Tesseract, eng/rus/hye из коробки) |
 | `browser_snapshot` | Видимые интерактивные элементы со стабильными `ref` + текст страницы |
 | `browser_source` | Полный `html` / `dom` / `text`, сохраняет файл на диск |
 | `browser_parse` | Структурный парсинг: meta/OG, заголовки, ссылки, таблицы, формы, JSON-LD, текст |
@@ -81,11 +112,11 @@ cookies. При следующем старте сервис подключае�
 | `browser_type` | Ввод текста с человеческим таймингом, `submit=true` → Enter |
 | `browser_press` | Enter, Tab, Escape, Control+L и т.д. |
 | `browser_scroll` | Прокрутка колесом |
-| `browser_screenshot` | PNG/JPEG в `screenshots/`, full page или элемент; путь для `read_image` |
+| `browser_screenshot` | PNG/JPEG, full page или элемент, `annotate:true` с нумерованными метками; путь для `read_image` |
 | `browser_tabs` | Список вкладок + состояние Chrome |
 | `browser_close` | Закрыть вкладку |
 | `browser_eval` | Выполнить JS в странице и получить JSON |
-| `browser_network` | Последние запросы/ответы, статусы, ошибки |
+| `browser_network` | Запросы/ответы, статусы, заголовки и тела XHR/fetch/document |
 | `browser_console` | console.* и pageerror |
 | `browser_wait` | Ждать selector / текст / URL / network idle / задержку |
 
@@ -95,9 +126,10 @@ cookies. При следующем старте сервис подключае�
 «живёт» — мелкие смещения на 1–3 px; колесо мыши прокручивает несколькими тиками с паузами.
 Ввод символов идёт с задержками 30–250 мс, изредка с более длинными паузами.
 
-### Парсинг страниц и картинки
+### Полный scraping, кадры, shadow DOM и OCR
 
-`browser_parse` возвращает структурированный JSON: `title`, `description`, `canonical`,
+`browser_scrape` — основной инструмент для задач «собрать страницу целиком»: описан в разделе
+«Главная фича». `browser_parse` (облегчённый вариант) возвращает структурированный JSON: `title`, `description`, `canonical`,
 `favicon`, `meta` (OpenGraph/Twitter), `headings`, `links`, `tables`, `forms`, `jsonLd`, `feeds`
 и видимый `text` с `wordCount`. Полный JSON сохраняется в `pages/*-parse-*.json`. Лимиты
 (`maxLinks`, `maxImages`, `maxTables`, `maxTextChars`) и флаги `include*` управляют объёмом.
@@ -109,8 +141,21 @@ cookies. При следующем старте сервис подключае�
 `selector` (в том числе элемент с background-image). Для каждой загрузки возвращаются путь,
 MIME, байты и размеры (PNG/JPEG/GIF/WebP/SVG/ICO). Data-URL и blob-картинки тоже поддержаны.
 
-Скриншоты: `browser_screenshot` умеет `fullPage`, `selector`, `format: "png"|"jpeg"` и
-`quality`; файлы лежат в `screenshots/` и открываются через `read_image`.
+`browser_ocr` распознаёт текст с текущего экрана, элемента (`selector`) или локального файла
+(`imagePath`), возвращает строки с координатами. Tesseract + языки eng/rus/hye уже в
+зависимостях, дополнительный язык подхватывается из `@tesseract.js-data/<code>`.
+
+`browser_attach` подключается к любому Chrome, запущенному с remote debugging, например
+`--remote-debugging-port=9222`; `detach` не закрывает чужой браузер. `browser_profiles` управляет
+обычными Chrome user-data-dir: `import` копирует профиль (куки, localStorage, логины, историю)
+без кэшей и lock-файлов. Это не привязано к Google-аккаунту: любой Chromium-профиль. На Chrome
+136+ remote debugging на стандартном user-data-dir может быть выключен; для реального профиля
+удобнее `import` в копию или запуск Chrome с отдельным `--user-data-dir` и
+`--remote-debugging-port=9222`.
+
+Скриншоты: `browser_screenshot` умеет `fullPage`, `selector`, `format: "png"|"jpeg"`,
+`quality`, `annotate:true` (нумерованные рамки + JSON с `ref`/координатами). Файлы лежат в
+`screenshots/` и открываются через `read_image`.
 
 Пример сценария для агента:
 
@@ -191,7 +236,7 @@ plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТ
         url: http://127.0.0.1:9333/mcp
 ```
 
-MCP-сервер отдаёт те же 20 инструментов и три ресурса:
+MCP-сервер отдаёт те же 26 инструментов и три ресурса:
 
 - `browser://current/source` — HTML активной вкладки
 - `browser://current/text` — видимый текст
@@ -227,14 +272,20 @@ node test/mcp-client.mjs
 
 | Метод | Путь | Параметры |
 |---|---|---|
+| POST | `/v1/scrape` | `url?`, `tabId?`, `scrollToLoad?`, `include*`, `save?`, `directory?`, `inline?` |
+| POST | `/v1/crawl` | `{url?\|urls?, maxPages?, maxDepth?, sameDomain?, includePattern?, excludePattern?, delayMs?}` |
 | GET | `/v1/source` | `format=html\|dom\|text`, `selector?`, `maxChars?`, `save=1`, `inline=1` |
 | GET | `/v1/snapshot` | `maxElements?`, `includeText?`, `textLimit?` |
 | GET/POST | `/v1/parse` | `include*`, `maxLinks?`, `maxImages?`, `maxTables?`, `maxTextChars?`, `save?` |
 | GET/POST | `/v1/images` | `maxImages?`, `download?`, `maxDownloads?`, `minWidth?`, `minHeight?`, `includeBackground?` |
 | POST | `/v1/download-image` | `{url?\|index?\|selector?, name?, tabId?}` |
+| GET/POST | `/v1/ocr` | `{tabId?, selector?, fullPage?, imagePath?, lang?, psm?}` |
+| GET/POST | `/v1/attach` | `{action: attach\|detach\|status, cdpUrl?\|host?+port?}` |
+| GET/POST | `/v1/profiles` | `{action: list\|current\|create\|use\|import\|remove, name?, sourceDir?}` |
+| GET/POST | `/v1/sessions` | `{action: save\|list\|restore\|delete, name?, replace?}` |
 | GET | `/v1/state` | `tabId?` — URL, readyState, scroll |
 | POST | `/v1/screenshot` | `{fullPage?, selector?, inline?, format?, quality?}` |
-| GET | `/v1/network` | `limit?`, `filter?`, `includeStatic?` |
+| GET | `/v1/network` | `limit?`, `filter?`, `includeStatic?`, `includeBodies?` |
 | GET | `/v1/console` | `limit?` |
 | GET | `/v1/cookies` | `tabId?`, `urls?` |
 | POST | `/v1/cookies` | `{cookies:[...]}` |
@@ -377,7 +428,9 @@ node bin/browserd.js [options]
 Переменные окружения: `BROWSERD_PORT`, `BROWSERD_CDP_PORT`, `BROWSERD_HOST`,
 `BROWSERD_DATA_DIR`, `BROWSERD_PROFILE_DIR`, `BROWSERD_PAGES_DIR`,
 `BROWSERD_SCREENSHOTS_DIR`, `BROWSERD_DOWNLOADS_DIR`, `BROWSERD_IMAGES_DIR`,
-`BROWSERD_MAX_IMAGE_BYTES`, `BROWSERD_TOKEN`,
+`BROWSERD_SCRAPES_DIR`, `BROWSERD_MAX_IMAGE_BYTES`, `BROWSERD_TOKEN`,
+`BROWSERD_CAPTURE_NETWORK_BODIES`, `BROWSERD_MAX_NETWORK_BODY_BYTES`,
+`BROWSERD_MAX_NETWORK_BODY_CHARS`, `BROWSERD_OCR_LANG`, `BROWSERD_CDP_HOST`,
 `BROWSERD_HEADLESS=1`, `BROWSERD_SANDBOX=on|off`, `BROWSERD_TIMEOUT_MS`,
 `BROWSERD_NAV_TIMEOUT_MS`, `CHROME_PATH`, `DISPLAY`.
 
@@ -389,6 +442,7 @@ node bin/browserd.js [options]
 pages/                     сохранённый HTML/DOM/TXT/parse JSON + метаданные
 screenshots/               PNG/JPEG скриншоты
 images/                    скачанные изображения
+scrapes/                   полные пакеты страниц и crawl-результаты
 downloads/                 прочие скачанные файлы
 ```
 
@@ -405,11 +459,14 @@ downloads/                 прочие скачанные файлы
   при первом вызове. Поэтому MCP discovery/probe не запускает Chrome и не тормозит старт DSH.
 - `plugin/` — устанавливаемый bundle `@aibrowser/dsh-browser`: манифест с `dsh.bundle.patch`,
   слой `cordis.patch.yml`, локализованные meta-данные и иконка. `plugin/index.js` регистрирует
-  20 инструментов на `ctx.tools` и поднимает `browserd` при необходимости.
+  26 инструментов на `ctx.tools` и поднимает `browserd` при необходимости.
 - `src/session.js` — вся логика страниц: source, snapshot, parse/images, refs, клики/ввод, поиск,
   сеть, консоль, скриншоты.
 - `src/parser.js` — сбор метаданных, ссылок, таблиц, форм, JSON-LD, текста и картинок из DOM.
 - `src/image-meta.js` — определение MIME и размеров PNG/JPEG/GIF/WebP/SVG без зависимостей.
+- `src/content.js` — Readability + Markdown (turndown) для статей и полного текста.
+- `src/ocr.js` — Tesseract.js с локальными языковыми данными eng/rus/hye.
+- `src/profiles.js` — generic Chrome user-data-dir: импорт, кэш-фильтр, активный профиль.
 - `src/chrome.js` — запуск настоящего Chrome, CDP, sandbox-детект, stealth, повторное
   подключение к уже запущенному окну.
 - `src/api.js` — HTTP-роутер и MCP Streamable HTTP.
@@ -458,6 +515,7 @@ node test/plugin-mock.mjs  # плагин без DSH: регистрация и 
 node test/human-mouse.mjs  # траектория мыши: mousemove-события, кривизна, клик
 node test/captcha-demo.mjs # reCAPTCHA v2 demo: детект и клик по чекбоксу
 node test/parse-images.mjs # парсинг, список/скачивание картинок, JPEG-скриншот
+node test/scrape.mjs       # scrape-пакет, shadow/iframe, network bodies, annotate, OCR, crawl
 
 # Например, для экземпляра на другом порту:
 BROWSERD_PORT=9345 node test/human-mouse.mjs

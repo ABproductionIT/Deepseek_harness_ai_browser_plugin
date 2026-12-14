@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.4.0',
+          version: '0.5.0',
           pid: process.pid,
           cdpPort: config.cdpPort,
         });
@@ -163,6 +163,8 @@ export function createApiServer(session, config) {
             downloads: config.downloadsDir,
             images: config.imagesDir,
             profile: config.profileDir,
+            profiles: path.join(config.dataDir, 'profiles'),
+            tabSessions: path.join(config.dataDir, 'tab-sessions'),
           },
         });
         return;
@@ -190,6 +192,131 @@ export function createApiServer(session, config) {
 
       if (pathname === '/v1/state' && req.method === 'GET') {
         sendJson(res, 200, await session.state({ tabId: params.tabId }));
+        return;
+      }
+
+      if (pathname === '/v1/scrape' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.scrape({
+            tabId: params.tabId,
+            url: params.url,
+            newTab: truthy(params.newTab),
+            scrollToLoad: truthy(params.scrollToLoad),
+            maxScrolls: num(params.maxScrolls, 10),
+            scrollDelayMs: num(params.scrollDelayMs, 350),
+            waitForSelector: params.waitForSelector,
+            waitMs: num(params.waitMs, 0),
+            includeHtml: truthy(params.includeHtml, true),
+            includeDom: truthy(params.includeDom, true),
+            includeText: truthy(params.includeText, true),
+            includeMarkdown: truthy(params.includeMarkdown, true),
+            includeParse: truthy(params.includeParse, true),
+            includeImages: truthy(params.includeImages, true),
+            includeFrames: truthy(params.includeFrames, true),
+            includeNetwork: truthy(params.includeNetwork, true),
+            includeNetworkBodies: truthy(params.includeNetworkBodies, true),
+            includeCookies: truthy(params.includeCookies, true),
+            includeScreenshot: truthy(params.includeScreenshot, true),
+            fullPage: truthy(params.fullPage),
+            annotate: truthy(params.annotate),
+            downloadImages: truthy(params.downloadImages),
+            maxImages: num(params.maxImages, 100),
+            maxNetwork: num(params.maxNetwork, 200),
+            save: truthy(params.save, true),
+            directory: params.directory,
+            inline: truthy(params.inline),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/crawl' && (req.method === 'GET' || req.method === 'POST')) {
+        const rawUrls = params.urls;
+        const urls = Array.isArray(rawUrls)
+          ? rawUrls
+          : typeof rawUrls === 'string' && rawUrls.trim()
+            ? rawUrls.split(',').map((value) => value.trim()).filter(Boolean)
+            : undefined;
+        sendJson(
+          res,
+          200,
+          await session.crawl({
+            url: params.url,
+            urls,
+            maxPages: num(params.maxPages, 5),
+            maxDepth: num(params.maxDepth, 1),
+            sameDomain: truthy(params.sameDomain, true),
+            delayMs: num(params.delayMs, 800),
+            includePattern: params.includePattern,
+            excludePattern: params.excludePattern,
+            linkSelector: params.linkSelector,
+            tabId: params.tabId,
+            scrollToLoad: truthy(params.scrollToLoad),
+            waitForSelector: params.waitForSelector,
+            waitMs: num(params.waitMs, 0),
+            save: truthy(params.save, true),
+            directory: params.directory,
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/attach' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.attach({
+            action: params.action ?? (req.method === 'GET' ? 'status' : 'attach'),
+            cdpUrl: params.cdpUrl,
+            host: params.host,
+            port: num(params.port, undefined),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/profiles' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.profilesAction({
+            action: params.action ?? 'list',
+            name: params.name,
+            sourceDir: params.sourceDir,
+            force: truthy(params.force),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/sessions' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.sessionsAction({
+            action: params.action ?? 'list',
+            name: params.name,
+            replace: truthy(params.replace),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/ocr' && (req.method === 'GET' || req.method === 'POST')) {
+        sendJson(
+          res,
+          200,
+          await session.ocr({
+            tabId: params.tabId,
+            selector: params.selector,
+            fullPage: truthy(params.fullPage),
+            imagePath: params.imagePath,
+            lang: params.lang,
+            psm: params.psm === undefined || params.psm === '' ? undefined : num(params.psm, undefined),
+          }),
+        );
         return;
       }
 
@@ -418,6 +545,8 @@ export function createApiServer(session, config) {
           inline: truthy(params.inline),
           format: params.format ?? params.type,
           quality: params.quality,
+          annotate: truthy(params.annotate),
+          maxMarks: num(params.maxMarks, 60),
         });
         if (truthy(params.inline)) {
           const buffer = Buffer.from(result.base64, 'base64');
@@ -442,6 +571,7 @@ export function createApiServer(session, config) {
             limit: num(params.limit, 100),
             filter: params.filter,
             includeStatic: truthy(params.includeStatic, true),
+            includeBodies: truthy(params.includeBodies, true),
           }),
         );
         return;
