@@ -1,0 +1,7 @@
+# Installable AI_BROWSER bundle: registers the browser_* tools on the Host.
+- insert:
+    - id: aibrowser-chrome
+      name: '@aibrowser/dsh-browser'
+      config:
+        endpoint: http://127.0.0.1:9333
+        autoStart: true

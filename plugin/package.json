@@ -1,0 +1,28 @@
+{
+  "name": "@aibrowser/dsh-browser",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Real Chrome browser tools for DeepSeek Harness: tabs, search, source, structured parsing, image downloads, screenshots, network, console and captcha handling.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "README.md",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}
