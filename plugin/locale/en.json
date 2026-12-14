@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "AI Browser",
-    "description": "Real Chrome OSINT browser: scrape/parse any page, crawl sites, local object detection and scene recognition, OCR, images, profiles/attach and screenshots."
+    "title": "Google Chrome Instruments",
+    "description": "A real Google Chrome for DeepSeek Harness. It can scrape pages, crawl sites, detect objects and scenes locally, run OCR, manage profiles, help with captchas, and show a live Chrome view in the right sidebar."
   }
 }

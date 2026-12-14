@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * AI Browser installer for an existing DeepSeek Harness profile.
+ * Google Chrome Instruments installer for an existing DeepSeek Harness profile.
  *
  * It checks the runtime, links the plugin entry into the profile patch layer,
  * and can start browserd for an immediate smoke test. Everything runs
@@ -27,7 +27,7 @@ const { values } = parseArgs({
 });
 
 if (values.help) {
-  process.stdout.write(`AI Browser installer
+  process.stdout.write(`Google Chrome Instruments installer
 
 Usage: node install.mjs [options]
 
@@ -93,7 +93,7 @@ const chromePath = chromeCandidates.find((candidate) => {
   }
 });
 
-console.log(`AI Browser: ${ROOT}`);
+console.log(`Google Chrome Instruments: ${ROOT}`);
 console.log(`Node: ${process.versions.node}`);
 if (chromePath) {
   console.log(`Chrome: ${chromePath}`);

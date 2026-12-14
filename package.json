@@ -1,8 +1,8 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "0.7.3",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Real Chrome OSINT browser plugin for DeepSeek Harness: scraping, crawl, local object/scene vision, OCR, images, profiles/attach, captcha, headless right-sidebar live control.",
+  "description": "Google Chrome Instruments for DeepSeek Harness: a real Chrome browser with scraping, crawl, local object and scene detection, OCR, profiles, captcha support, and a live right-sidebar browser panel.",
   "bin": {
     "browserd": "./bin/browserd.js",
     "browserd-mcp": "./bin/mcp-stdio.js"
@@ -37,7 +37,7 @@
     ".": "./index.js",
     "./client": "./plugin/client.js",
     "./locale/*.json": "./plugin/locale/*.json",
-    "./icon": "./plugin/icon.svg"
+    "./icon": "./plugin/icon.png"
   },
   "files": [
     "index.js",
@@ -55,7 +55,8 @@
   ],
   "dsh": {
     "bundle": {
-      "patch": "./plugin/cordis.patch.yml"
+      "patch": "./plugin/cordis.patch.yml",
+      "listedByDefault": true
     },
     "client": {
       "platform": "web",
@@ -63,5 +64,6 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
     }
-  }
+  },
+  "icon": "./plugin/icon.png"
 }

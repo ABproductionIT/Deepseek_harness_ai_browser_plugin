@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '0.7.3' },
+    { name: 'aibrowser', version: '1.0.0' },
     {
       instructions: config.mcpInstructions,
     },
