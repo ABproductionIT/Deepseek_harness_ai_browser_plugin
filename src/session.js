@@ -532,6 +532,35 @@ export class BrowserSession {
     return { tab: await this.#tabInfo(tab), ...after };
   }
 
+  /**
+   * Raw keyboard events for the live panel: type into whatever is focused in
+   * the page, or press a single key (Enter, Tab, Backspace, arrows, ...).
+   */
+  async keyboard({ tabId, text, key, delayMs = 0 } = {}) {
+    if (!text && !key) throw badRequest('text or key is required');
+    const tab = await this.getTab(tabId);
+    const beforeUrl = tab.page.url();
+    if (text) {
+      const value = String(text);
+      const delay = Math.min(500, Math.max(0, Number(delayMs) || 0));
+      // ASCII gets real key events (keydown/keypress/input); non-ASCII uses
+      // insertText so Cyrillic/Armenian typing works in inputs and contenteditable.
+      if (/^[\x20-\x7E]+$/.test(value)) await tab.page.keyboard.type(value, { delay });
+      else await tab.page.keyboard.insertText(value);
+    }
+    if (key) await tab.page.keyboard.press(String(key));
+    // Direct typing is interactive: no 300-800 ms post-action pause per key.
+    let navigated = false;
+    if (key && /^(Enter|NumpadEnter)$/i.test(String(key))) {
+      await sleep(rand(160, 300));
+      await tab.page.waitForLoadState('domcontentloaded', { timeout: 3000 }).catch(() => {});
+      navigated = beforeUrl !== tab.page.url();
+    }
+    tab.lastActionAt = Date.now();
+    tab.url = tab.page.url();
+    return { tab: await this.#tabInfo(tab), navigated, url: tab.url };
+  }
+
   async scroll({ tabId, dy = 600, dx = 0, smooth = false } = {}) {
     const tab = await this.getTab(tabId);
     const page = tab.page;

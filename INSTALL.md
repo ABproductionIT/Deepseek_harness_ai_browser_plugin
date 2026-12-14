@@ -7,7 +7,7 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.6.2` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.6.3` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -28,8 +28,8 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.6.2.tar.gz
-cd ai-browser-0.6.2
+tar -xzf ai-browser-0.6.3.tar.gz
+cd ai-browser-0.6.3
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -117,7 +117,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.2/plugin" }
+plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.3/plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -262,7 +262,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.2/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.3/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -355,7 +355,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.6.2/
+ai-browser-0.6.3/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки

@@ -27,6 +27,7 @@
   <div class="bar">
     <button id="openBtn" title="Launch or reconnect Chrome">Chrome</button>
     <button id="backBtn" title="Back">←</button>
+    <button id="fwdBtn" title="Forward">→</button>
     <button id="reloadBtn" title="Reload">⟳</button>
     <button id="popBtn" title="Open AI Browser in a new window" aria-label="Open AI Browser in a new window">↗</button>
     <input id="url" placeholder="https://..." spellcheck="false" />
@@ -35,10 +36,10 @@
   </div>
   <div id="stage">
     <div id="empty">Loading live Chrome view…</div>
-    <img id="screen" alt="Live Chrome view" />
+    <img id="screen" alt="Live Chrome view" tabindex="0" title="Click the page to focus it, then type directly" />
   </div>
   <div class="bottom">
-    <input id="text" type="text" placeholder="Type into the focused element in Chrome…" spellcheck="false" />
+    <input id="text" type="text" placeholder="Type here, or click the page and type directly…" spellcheck="false" />
     <button id="sendBtn">Send</button>
     <label id="enterLabel"><input id="enterChk" type="checkbox" checked> Enter</label>
     <button id="upBtn" title="Scroll up">↑</button>
@@ -64,6 +65,7 @@
   };
   let inFlight = false;
   let lastScroll = 0;
+  let keyQueue = Promise.resolve();
   async function frame() {
     if (inFlight || document.hidden) return;
     inFlight = true;
@@ -108,6 +110,7 @@
   }
 
   screen.addEventListener('click', (event) => {
+    screen.focus({ preventScroll: true });
     if (!screen.naturalWidth) return;
     const rect = screen.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * screen.naturalWidth;
@@ -124,6 +127,7 @@
 
   $('openBtn').onclick = () => json('/v1/open', {}).then(() => state());
   $('backBtn').onclick = () => json('/v1/eval', { script: 'history.back()' }).catch(() => {});
+  $('fwdBtn').onclick = () => json('/v1/eval', { script: 'history.forward()' }).catch(() => {});
   $('reloadBtn').onclick = () => json('/v1/eval', { script: 'location.reload()' }).catch(() => {});
   $('goBtn').onclick = async () => {
     try { await json('/v1/navigate', { url: url.value.trim() }); await state(); }
@@ -143,6 +147,43 @@
     // User-initiated only: the AI Browser panel stays in the Sidebar by default.
     window.open(location.href, '_blank', 'noopener,noreferrer');
   };
+
+  // Direct typing on the live page. Click the image first: the click is
+  // forwarded to Chrome and focuses the element there, then printable keys and
+  // navigation keys are sent to that same focused element. The URL/type boxes
+  // keep their normal local behavior.
+  const sendKey = (payload) => {
+    keyQueue = keyQueue
+      .then(() => json('/v1/keyboard', payload))
+      .catch((error) => { status.textContent = error.message.slice(0, 160); });
+  };
+  document.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+    if (event.isComposing) return;
+    const combo = event.ctrlKey || event.metaKey || event.altKey;
+    if (combo) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
+        event.preventDefault();
+        url.focus();
+        url.select();
+      }
+      return;
+    }
+    const navigationKeys = new Set([
+      'Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+      'Home', 'End', 'PageUp', 'PageDown',
+    ]);
+    if (navigationKeys.has(event.key)) {
+      event.preventDefault();
+      sendKey({ key: event.key });
+      return;
+    }
+    if (event.key.length === 1) {
+      event.preventDefault();
+      sendKey({ text: event.key });
+    }
+  });
 })();
 </script>
 </body>

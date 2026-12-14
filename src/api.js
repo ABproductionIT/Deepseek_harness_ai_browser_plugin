@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.6.2',
+          version: '0.6.3',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -510,6 +510,20 @@ export function createApiServer(session, config) {
             submit: truthy(params.submit),
             clear: truthy(params.clear, true),
             delayMs: num(params.delayMs, undefined),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/keyboard' && req.method === 'POST') {
+        sendJson(
+          res,
+          200,
+          await session.keyboard({
+            tabId: params.tabId,
+            text: params.text,
+            key: params.key,
+            delayMs: num(params.delayMs, 0),
           }),
         );
         return;
