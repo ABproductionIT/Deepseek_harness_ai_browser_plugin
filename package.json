@@ -1,9 +1,8 @@
 {
-  "name": "@aibrowser/browserd",
-  "version": "0.6.8",
-  "private": true,
+  "name": "@aibrowser/dsh-browser",
+  "version": "0.7.0",
   "type": "module",
-  "description": "Chrome-based OSINT browser: full page scraping/parsing, crawl, images, OCR, REST + MCP + DeepSeek Harness plugin",
+  "description": "Real Chrome OSINT browser plugin for DeepSeek Harness: scraping, crawl, local object/scene vision, OCR, images, profiles/attach, captcha, headless right-sidebar live control.",
   "bin": {
     "browserd": "./bin/browserd.js",
     "browserd-mcp": "./bin/mcp-stdio.js"
@@ -32,5 +31,37 @@
     "tesseract.js": "^7.0.0",
     "turndown": "^7.2.5",
     "zod": "^4.6.7"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./plugin/client.js",
+    "./locale/*.json": "./plugin/locale/*.json",
+    "./icon": "./plugin/icon.svg"
+  },
+  "files": [
+    "index.js",
+    "bin/",
+    "src/",
+    "plugin/",
+    "models/",
+    "scripts/",
+    "test/",
+    "assets/",
+    "README.md",
+    "INSTALL.md",
+    "install.mjs",
+    "package.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./plugin/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
   }
 }

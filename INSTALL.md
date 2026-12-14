@@ -3,11 +3,32 @@
 Этот архив — **полностью готовый AI Browser**: настоящий Chrome, REST API, MCP и плагин для
 DeepSeek Harness. Внутри уже лежат `node_modules` (включая `@xenova/transformers`, `onnxruntime-web`,
 `sharp` и языковые данные Tesseract) и `models/` (YOLOS-tiny + Places365 ResNet18), поэтому для
-запуска не нужен `npm install` (нужен только Node.js ≥ 20.11 и установленный Google Chrome / Chromium).
+запуска из архива не нужен `npm install` (нужен только Node.js ≥ 20.11 и установленный Google Chrome / Chromium).
+
+## Установка из GitHub одной ссылкой
+
+Репозиторий — самодостаточный DSH bundle; локальный клон не нужен:
+
+```text
+plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
+```
+
+или в CLI:
+
+```bash
+dsh plugin --profile web add github:ABproductionIT/Deepseek_harness_ai_browser_plugin
+```
+
+GitHub: <https://github.com/ABproductionIT/Deepseek_harness_ai_browser_plugin>
+
+`pnpm` поставит зависимости, `models/` и исходники уже в корневом пакете; отдельно скачивать
+YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chromium и `pnpm` в `PATH`.
+Поведение при закрытии: `browser_shutdown` закрывает вкладку AI Browser в DSH и Chrome;
+`browser_close` — только одну вкладку Chrome.
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.6.8` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.7.0` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -28,8 +49,8 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.6.8.tar.gz
-cd ai-browser-0.6.8
+tar -xzf ai-browser-0.7.0.tar.gz
+cd ai-browser-0.7.0
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -106,7 +127,7 @@ node install.mjs --profile web --endpoint http://127.0.0.1:9333 --start
 затем повторите команду.
 
 После установки перезапустите `dsh web` (или дождитесь HMR) и откройте новую сессию. В списке
-инструментов должны появиться 27 `browser_*`; проверьте:
+инструментов должны появиться 28 `browser_*`; проверьте:
 
 ```text
 browser_tabs
@@ -117,7 +138,7 @@ browser_tabs
 В сессии DSH с доступом к `plugin_manager`:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.8/plugin" }
+plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
 ```
 
 Или в Web UI: Plugin Manager → установить плагин по абсолютному пути к каталогу `plugin/`.
@@ -264,7 +285,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.6.8/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.7.0/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -357,7 +378,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.6.8/
+ai-browser-0.7.0/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки

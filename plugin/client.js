@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const ID = "@aibrowser/dsh-browser";
     const KIND = "browser";
     const DEFAULT_LIVE = "http://127.0.0.1:9333/live";
+    const closedSessions = new Set();
 
     function liveBase() {
       try {
@@ -34,9 +35,30 @@ window.__ModuleLoader__.load({
      * loads our localhost /live page, which mirrors and controls the real
      * Chrome. External URLs are navigated inside Chrome by /live?url=...
      */
-    function AiBrowserBody({ useTabInfo }) {
+    function AiBrowserBody({ useTabInfo, sessionId }) {
       const info = useTabInfo ? useTabInfo() : null;
-      const value = info?.tab?.navigation?.params?.url;
+      const tab = info?.tab;
+      const value = tab?.navigation?.params?.url;
+      React.useEffect(() => {
+        const onMessage = (event) => {
+          let expected = "";
+          try {
+            expected = new URL(liveBase()).origin;
+          } catch {
+            return;
+          }
+          if (event.origin !== expected) return;
+          if (!event.data || event.data.type !== "aibrowser:close") return;
+          if (sessionId) closedSessions.add(sessionId);
+          try {
+            tab?.actions?.close?.();
+          } catch {
+            /* tab is already gone */
+          }
+        };
+        window.addEventListener("message", onMessage);
+        return () => window.removeEventListener("message", onMessage);
+      }, [sessionId, tab?.actions]);
       return React.createElement("iframe", {
         title: "AI Browser",
         src: panelUrl(value),
@@ -89,7 +111,11 @@ window.__ModuleLoader__.load({
         () =>
           ctx.slots.inject("sidebar.right.pane.tab", () =>
             ctx.slots.register(
-              { name: "sidebar.right.pane.tab", key: ID },
+              {
+                name: "sidebar.right.pane.tab",
+                key: ID,
+                inject: (sessionId) => ({ sessionId }),
+              },
               AiBrowserBody,
             ),
           ),
@@ -131,7 +157,7 @@ window.__ModuleLoader__.load({
         const ensure = () => {
           if (disposed || Date.now() < pendingUntil) return;
           const id = sessionId();
-          if (!id || done.has(id)) return;
+          if (!id || done.has(id) || closedSessions.has(id)) return;
           try {
             if (ctx.sidebarRight.tabsIn(id).some((tab) => tab.kind === KIND)) {
               done.add(id);

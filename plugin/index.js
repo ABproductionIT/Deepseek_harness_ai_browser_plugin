@@ -623,9 +623,18 @@ export function apply(ctx, rawConfig = {}) {
 
   register({
     name: 'browser_close',
-    description: 'Close one tab (defaults to the active tab). Chrome keeps running for the next call.',
+    description: 'Close one Chrome tab (defaults to the active tab). Does NOT close the AI Browser panel; use browser_shutdown when the user asks to close the browser.',
     parameters: params({ tabId: { type: 'string' } }),
     execute: (args, exec) => client('POST', '/v1/close', args, exec),
+  });
+
+  register({
+    name: 'browser_shutdown',
+    description:
+      'Close the whole AI Browser: closes the AI Browser tab in the DSH right Sidebar and shuts down Chrome. ' +
+      'Use this when the user says to close the browser (for example "закрой браузер"), not browser_close.',
+    parameters: params({}),
+    execute: (args, exec) => client('POST', '/v1/panel/close', args, exec),
   });
 
   register({

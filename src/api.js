@@ -115,7 +115,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '0.6.8',
+          version: '0.7.0',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -211,6 +211,7 @@ export function createApiServer(session, config) {
       if (pathname === '/v1/state' && req.method === 'GET') {
         const state = await session.state({ tabId: params.tabId });
         state.agentActive = session.isAgentActive();
+        state.panelClose = session.panelCloseActive;
         sendJson(res, 200, state);
         return;
       }
@@ -680,6 +681,11 @@ export function createApiServer(session, config) {
 
       if (pathname === '/v1/close' && req.method === 'POST') {
         sendJson(res, 200, await session.closeTab({ tabId: params.tabId }));
+        return;
+      }
+
+      if (pathname === '/v1/panel/close' && req.method === 'POST') {
+        sendJson(res, 200, session.requestPanelClose({ delayMs: num(params.delayMs, 5000) }));
         return;
       }
 

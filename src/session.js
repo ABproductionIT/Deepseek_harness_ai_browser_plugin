@@ -94,6 +94,8 @@ export class BrowserSession {
     this.captcha = new CaptchaManager(this);
     this.agentInFlight = 0;
     this.lastAgentActivityAt = 0;
+    this.panelCloseActive = false;
+    this.panelCloseTimer = null;
   }
 
   /** Mark a browser request made by the agent (not by the live panel). */
@@ -2294,6 +2296,24 @@ export class BrowserSession {
       screenshotPath,
       ...result,
     };
+  }
+
+  /**
+   * Ask the DSH client to close the AI Browser tab. The live page polls
+   * /v1/state, forwards a close message to the DSH parent, then stops polling;
+   * Chrome is closed after a grace period so the tab can disappear first.
+   */
+  requestPanelClose({ delayMs = 5000 } = {}) {
+    this.panelCloseActive = true;
+    if (this.panelCloseTimer) clearTimeout(this.panelCloseTimer);
+    const delay = Math.max(1000, Number(delayMs) || 5000);
+    this.panelCloseTimer = setTimeout(() => {
+      this.panelCloseTimer = null;
+      this.panelCloseActive = false;
+      this.shutdown().catch(() => {});
+    }, delay);
+    this.panelCloseTimer.unref?.();
+    return { ok: true, panelClose: true, closesInMs: delay };
   }
 
   async shutdown() {

@@ -120,10 +120,12 @@ export function loadConfig(overrides = {}) {
       'browser_screenshot supports annotate:true for numbered visual marks. ' +
       'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
       'browser_crawl follows same-domain links with depth/page limits. ' +
-      'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled. ' +
+      'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled, load lazily on first use and auto-unload after idle (action=enable/disable/status available). ' +
+      'When the user says to close the browser, call browser_shutdown: it closes the AI Browser tab in the DSH panel and shuts Chrome down. ' +
+      'browser_close only closes one Chrome tab and leaves the panel open. ' +
       'The DSH right-Sidebar AI Browser is a custom tab registered by the client plugin (the built-in iframe browser is disabled); ' +
       'browser_open returns liveUrl for the live page. HTTP(S) links from chat open the AI Browser tab and navigate the real Chrome, not an external browser. ' +
-      'The panel is opened on demand and is not auto-spawned as a separate window. ' +
+      'The panel opens automatically in the current chat (mainView), not in a stale sidebar session, and never as a separate window. ' +
       'browser_captcha detects and clicks captcha checkboxes; image challenges need a human in the visible window. ' +
       'Screenshots and downloaded images are saved as file paths that can be opened with read_image.',
   };

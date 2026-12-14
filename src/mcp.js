@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '0.6.8' },
+    { name: 'aibrowser', version: '0.7.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -494,6 +494,18 @@ export function createMcpServer(client, config) {
       inputSchema: { tabId: z.string().optional() },
     },
     wrap(async (args) => json(await call('POST', '/v1/close', args))),
+  );
+
+  server.registerTool(
+    'browser_shutdown',
+    {
+      title: 'Close AI Browser',
+      description:
+        'Close the whole AI Browser: closes the AI Browser tab in the DSH right Sidebar and shuts Chrome down. ' +
+        'Use this when the user asks to close the browser, not browser_close (which only closes one Chrome tab).',
+      inputSchema: {},
+    },
+    wrap(async () => json(await call('POST', '/v1/panel/close', {}))),
   );
 
   server.registerTool(

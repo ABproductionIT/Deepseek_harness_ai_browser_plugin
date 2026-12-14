@@ -1,7 +1,7 @@
 # @aibrowser/dsh-browser
 
 Устанавливаемый bundle-плагин DeepSeek Harness для сервиса `AI_BROWSER`. Host-часть регистрирует
-27 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
+28 инструментов `browser_*` на `ctx.tools` и лениво поднимает `browserd` при первом вызове.
 
 Bundle не имеет собственных npm-зависимостей: `plugin/index.js` вызывает локальный REST и при
 необходимости запускает `bin/browserd.js` из корня checkout.
@@ -64,10 +64,16 @@ control, клики, колесо, курсор как в Chrome и прямой
 `browser_vision` (локальные модели, ленивая загрузка/автовыгрузка, action enable/disable/status),
 `browser_snapshot`, `browser_source`, `browser_parse`, `browser_images`, `browser_download_image`,
 `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_screenshot`,
-`browser_tabs`, `browser_close`, `browser_eval`, `browser_network`, `browser_console`,
+`browser_tabs`, `browser_close`, `browser_shutdown`, `browser_eval`, `browser_network`, `browser_console`,
 `browser_wait`.
 
 Подробности и REST API — в [корневом README](../README.md).
+
+Установка из GitHub (корневой пакет — самодостаточный bundle):
+
+```text
+plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
+```
 
 Если Plugin Manager недоступен, плагин можно подключить вручную записью `file://` в
 `cordis.patch.yml`; скрипт `scripts/install-dsh-plugin.mjs` помогает это сделать.

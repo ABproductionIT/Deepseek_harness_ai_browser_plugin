@@ -84,8 +84,9 @@
   let inFlight = false;
   let lastScroll = 0;
   let keyQueue = Promise.resolve();
+  let closing = false;
   async function frame() {
-    if (inFlight || document.hidden) return;
+    if (closing || inFlight || document.hidden) return;
     inFlight = true;
     try {
       const res = await fetch(`/v1/screenshot?inline=1&save=0&format=jpeg&quality=70&t=${Date.now()}`, { cache: 'no-store', headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
@@ -106,10 +107,18 @@
     }
   }
   async function state() {
+    if (closing) return;
     try {
       const res = await fetch('/v1/state', { headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
       if (!res.ok) return;
       const value = await res.json();
+      if (value.panelClose) {
+        closing = true;
+        try {
+          if (window.parent !== window) window.parent.postMessage({ type: 'aibrowser:close' }, '*');
+        } catch { /* standalone popout */ }
+        return;
+      }
       aiActive = Boolean(value.agentActive);
       applyControl();
       if (value.tab) {

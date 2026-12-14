@@ -5,7 +5,7 @@
 
 1. **REST API** — `http://127.0.0.1:9333/v1/*`
 2. **MCP** — stdio (`bin/mcp-stdio.js`) и Streamable HTTP (`/mcp`)
-3. **Нативный tool-плагин DSH** — 27 инструментов `browser_*` прямо в DeepSeek Harness
+3. **Нативный tool-плагин DSH** — 28 инструментов `browser_*` прямо в DeepSeek Harness
 
 Главное: любая открытая страница доступна целиком — оригинальный HTML ответа, текущий DOM,
 видимый текст, скриншот, сетевой лог и консоль. Поиск в Google выполняется через настоящий
@@ -115,7 +115,8 @@ cookies. При следующем старте сервис подключае�
 | `browser_scroll` | Прокрутка колесом |
 | `browser_screenshot` | PNG/JPEG, full page или элемент, `annotate:true` с нумерованными метками; путь для `read_image` |
 | `browser_tabs` | Список вкладок + состояние Chrome |
-| `browser_close` | Закрыть вкладку |
+| `browser_close` | Закрыть одну вкладку Chrome; панель AI Browser остаётся |
+| `browser_shutdown` | Закрыть весь AI Browser: вкладку в DSH-панели и Chrome |
 | `browser_eval` | Выполнить JS в странице и получить JSON |
 | `browser_network` | Запросы/ответы, статусы, заголовки и тела XHR/fetch/document |
 | `browser_console` | console.* и pageerror |
@@ -190,20 +191,31 @@ browser_source { format: "html" }        # полный HTML, файл в pages/
 browser_search { query: "deepseek harness", engine: "google" }
 ```
 
-Bundle ставится из локального каталога `plugin/` через Plugin Manager. В сессии с доступом к
-`plugin_manager`:
+Репозиторий сам является устанавливаемым bundle: корневой `package.json` содержит
+`dsh.bundle.patch` и `dsh.client`, а `index.js` — Host-вход. Его можно поставить прямо из GitHub,
+без локального клона и без публикации в npm:
 
 ```text
-plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТЬ/plugin" }
+plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
 ```
 
-То же можно сделать в Web UI: установить плагин по абсолютному пути к каталогу. Plugin Manager
-запускает для установки `pnpm`, поэтому он должен быть доступен в `PATH` хоста.
+В CLI DSH:
 
-После установки bundle подключает слой `plugin/cordis.patch.yml`, который вставляет строку
-`aibrowser-chrome` и регистрирует инструменты. Ручная запись `file://.../plugin/index.js`
-(`id: aibrowser`) и bundle одновременно не нужны — иначе будут дублироваться имена инструментов.
-`scripts/install-dsh-plugin.mjs` — ручной fallback для профилей без Plugin Manager.
+```bash
+dsh plugin --profile web add github:ABproductionIT/Deepseek_harness_ai_browser_plugin
+```
+
+Ссылка на репозиторий:
+<https://github.com/ABproductionIT/Deepseek_harness_ai_browser_plugin>. Plugin Manager и DSH
+устанавливают зависимости через `pnpm` (он должен быть в `PATH`), затем подключают
+`plugin/cordis.patch.yml`: строку `aibrowser-chrome` и client-плагин AI Browser. `models/` и
+исходники `browserd` уже внутри корневого пакета, поэтому после `pnpm install` ничего
+дополнительно скачивать не нужно. Chrome/Chromium и Node.js ≥ 20.11 требуются на машине.
+
+Локальная установка без GitHub тоже остаётся: `target` может быть абсолютным путём к корню
+репозитория (или к каталогу `plugin/` для старого локального варианта). Способ через
+`scripts/install-dsh-plugin.mjs` — ручной fallback для профилей без Plugin Manager. Не включай
+одновременно ручную `file://...` запись и bundle — иначе имена инструментов продублируются.
 
 Пошаговая установка на чужую машину — в [INSTALL.md](INSTALL.md).
 
@@ -259,7 +271,7 @@ plugin_manager { action: "install_bundle", target: "/АБСОЛЮТНЫЙ/ПУТ
         url: http://127.0.0.1:9333/mcp
 ```
 
-MCP-сервер отдаёт те же 27 инструментов и три ресурса:
+MCP-сервер отдаёт те же 28 инструментов и три ресурса:
 
 - `browser://current/source` — HTML активной вкладки
 - `browser://current/text` — видимый текст
@@ -484,8 +496,9 @@ AI Browser — это **собственная вкладка правой Sideb
 окно. Плагин ставит свой client-плагин, который регистрирует тип вкладки `AI Browser` (kind `browser`),
 а штатный iframe-браузер DSH отключает. Поэтому:
 
-- вкладка **AI Browser** автоматически открывается в правой Sidebar, когда появляется Session;
-  если панель была свёрнута, она разворачивается. Отдельное окно не создаётся;
+- вкладка **AI Browser** автоматически открывается в правой Sidebar текущего чата (mainView),
+  а не в старой sidebar-сессии другого чата; если панель была свёрнута, она разворачивается.
+  Отдельное окно не создаётся;
 - пункт **AI Browser** всегда есть в guide; HTTP(S)-ссылки из чата открывают/переиспользуют эту же
   вкладку;
 - ссылки из чата открываются **в AI Browser**, который через live-view навигирует реальный Chrome,
@@ -502,6 +515,9 @@ AI Browser — это **собственная вкладка правой Sideb
   и **прямой ввод с клавиатуры** работают из панели: кликни по странице, затем печатай (Enter,
   Backspace, Tab, стрелки тоже уходят в Chrome); новые вкладки Chrome из `target=_blank`
   автоматически становятся активными в панели;
+- команда/инструмент **`browser_shutdown`** закрывает именно вкладку AI Browser в DSH и
+  выключает Chrome. `browser_close` закрывает только одну вкладку Chrome и панель не трогает.
+  После закрытия панели авто-открытие не возвращает её в этой сессии;
 - deep-операции остаются за `browser_*` (`scrape`, `vision`, `ocr`, …).
 
 Live-view: `http://127.0.0.1:9333/live` (endpoint по умолчанию). Клиент берёт его оттуда; если
@@ -525,9 +541,11 @@ DSH), Back/Forward/Reload, Take control / Release control и кнопка ↗. �
   логи, сохранение исходников.
 - `bin/mcp-stdio.js` — тонкий MCP-мост: инструменты ходят в REST, `browserd` поднимается лениво
   при первом вызове. Поэтому MCP discovery/probe не запускает Chrome и не тормозит старт DSH.
-- `plugin/` — устанавливаемый bundle `@aibrowser/dsh-browser`: манифест с `dsh.bundle.patch`,
-  слой `cordis.patch.yml`, локализованные meta-данные и иконка. `plugin/index.js` регистрирует
-  27 инструментов на `ctx.tools` и поднимает `browserd` при необходимости.
+- корневой `package.json` — устанавливаемый bundle `@aibrowser/dsh-browser`: `dsh.bundle.patch`
+  указывает на `plugin/cordis.patch.yml`, `dsh.client` отдаёт `plugin/client.js`; `index.js`
+  реэкспортирует Host-вход. `models/`, `src/`, `bin/` и зависимости входят в этот же пакет;
+- `plugin/index.js` регистрирует 28 инструментов на `ctx.tools` и поднимает `browserd` при
+  необходимости; `plugin/` — исходники Host/client, а не отдельный обязательный пакет.
 - `src/session.js` — вся логика страниц: source, snapshot, parse/images, refs, клики/ввод, поиск,
   сеть, консоль, скриншоты.
 - `src/parser.js` — сбор метаданных, ссылок, таблиц, форм, JSON-LD, текста и картинок из DOM.
