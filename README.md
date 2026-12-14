@@ -199,11 +199,10 @@ browser_search { query: "deepseek harness", engine: "google" }
 plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
 ```
 
-В CLI DSH:
-
-```bash
-dsh plugin --profile web add github:ABproductionIT/Deepseek_harness_ai_browser_plugin
-```
+Для установки «одной ссылкой» используй именно `plugin_manager` (или Plugin Manager в Web UI):
+он скачивает пакет **и включает bundle**. Команда CLI `dsh plugin --profile web add ...` — это
+только `pnpm add`, она пакет скачивает, но не добавляет его в `dsh.profile.bundles`; после неё
+bundle нужно включить в Plugin Manager.
 
 Ссылка на репозиторий:
 <https://github.com/ABproductionIT/Deepseek_harness_ai_browser_plugin>. Plugin Manager и DSH

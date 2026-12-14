@@ -13,11 +13,9 @@ DeepSeek Harness. Внутри уже лежат `node_modules` (включая 
 plugin_manager { action: "install_bundle", target: "github:ABproductionIT/Deepseek_harness_ai_browser_plugin" }
 ```
 
-или в CLI:
-
-```bash
-dsh plugin --profile web add github:ABproductionIT/Deepseek_harness_ai_browser_plugin
-```
+Для установки одной ссылкой используй `plugin_manager`/Plugin Manager — он одновременно
+скачивает пакет и включает bundle. CLI-команда `dsh plugin --profile web add ...` только
+скачивает пакет (forward в `pnpm add`) и не добавляет его в `dsh.profile.bundles`.
 
 GitHub: <https://github.com/ABproductionIT/Deepseek_harness_ai_browser_plugin>
 
@@ -30,7 +28,7 @@ YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chr
 
 > **Если исходники получены из git:** `node_modules` и `dist/` в репозиторий не коммитятся.
 > Выполните `npm ci` в корне проекта, затем используйте команды ниже, заменив имя каталога
-> `ai-browser-0.7.2` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
+> `ai-browser-0.7.3` на имя клонированного репозитория. Готовые архивы — в GitHub Releases
 > (если они приложены) или собираются локально.
 
 Что внутри:
@@ -51,8 +49,8 @@ YOLOS/Places365 не нужно. Нужны Node.js ≥ 20.11, Google Chrome/Chr
 ## 1. Распакуйте архив
 
 ```bash
-tar -xzf ai-browser-0.7.2.tar.gz
-cd ai-browser-0.7.2
+tar -xzf ai-browser-0.7.3.tar.gz
+cd ai-browser-0.7.3
 ```
 
 Не перемещайте один только каталог `plugin/`: плагин по умолчанию ищет `bin/browserd.js` в
@@ -288,7 +286,7 @@ REST и MCP описаны в
         serverName: browser
         transport: stdio
         command: node
-        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.7.2/bin/mcp-stdio.js"]
+        args: ["/АБСОЛЮТНЫЙ/ПУТЬ/ai-browser-0.7.3/bin/mcp-stdio.js"]
         failOnStartupError: true
 ```
 
@@ -381,7 +379,7 @@ node test/vision.mjs
 ## 10. Структура
 
 ```
-ai-browser-0.7.2/
+ai-browser-0.7.3/
 ├── INSTALL.md                ← этот файл
 ├── README.md                 ← API, MCP, инструменты, настройка
 ├── install.mjs               ← мастер установки
