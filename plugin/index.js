@@ -32,6 +32,14 @@ function normalizeConfig(raw = {}) {
     root: raw.root ? String(raw.root) : DEFAULT_ROOT,
     token: raw.token ? String(raw.token) : '',
     timeoutMs: Number(raw.timeoutMs ?? 180_000),
+    llm: {
+      baseUrl: String(raw.llm?.baseUrl ?? raw.llmBaseUrl ?? ''),
+      apiKey: String(raw.llm?.apiKey ?? raw.llmApiKey ?? ''),
+      model: String(raw.llm?.model ?? raw.llmModel ?? ''),
+      timeoutMs: Number(raw.llm?.timeoutMs ?? raw.llmTimeoutMs ?? 60_000),
+      maxTokens: Number(raw.llm?.maxTokens ?? raw.llmMaxTokens ?? 4_096),
+      maxInputChars: Number(raw.llm?.maxInputChars ?? raw.llmMaxInputChars ?? 24_000),
+    },
   };
 }
 
@@ -84,6 +92,12 @@ function spawnBrowserd(config) {
       ...(config.profileDir ? { BROWSERD_PROFILE_DIR: config.profileDir } : {}),
       ...(config.chromePath ? { CHROME_PATH: config.chromePath } : {}),
       ...(config.token ? { BROWSERD_TOKEN: config.token } : {}),
+      ...(config.llm.baseUrl ? { BROWSERD_LLM_BASE_URL: config.llm.baseUrl } : {}),
+      ...(config.llm.apiKey ? { BROWSERD_LLM_API_KEY: config.llm.apiKey } : {}),
+      ...(config.llm.model ? { BROWSERD_LLM_MODEL: config.llm.model } : {}),
+      BROWSERD_LLM_TIMEOUT_MS: String(config.llm.timeoutMs),
+      BROWSERD_LLM_MAX_TOKENS: String(config.llm.maxTokens),
+      BROWSERD_LLM_MAX_INPUT_CHARS: String(config.llm.maxInputChars),
     },
   });
   child.unref();
@@ -403,6 +417,120 @@ export function apply(ctx, rawConfig = {}) {
       directory: { type: 'string' },
     }),
     execute: (args, exec) => client('POST', '/v1/crawl', args, exec),
+  });
+
+  register({
+    name: 'browser_extract',
+    description:
+      'Extract JSON from a page (or a URL) that matches a schema. Deterministic sources run first: CSS selectors ' +
+      '(`x-extract` or a field map), page metadata, and JSON-LD. Remaining fields can be filled by the configured ' +
+      'LLM fallback; without an LLM the result lists the missing fields so the agent can fill them. Returns data, ' +
+      'per-field sources, missing fields, warnings, and optional saved path.',
+    parameters: params({
+      tabId: { type: 'string', description: 'Existing tab; defaults to the active tab.' },
+      url: { type: 'string', description: 'Open this URL in a new tab first.' },
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        description:
+          'JSON Schema (properties with optional x-extract/x-jsonld hints) or a field map such as ' +
+          '{"title":"h1","price":{"selector":".price","type":"number"}}.',
+      },
+      llmFallback: { type: 'boolean', description: 'Fill missing fields with the configured LLM endpoint (default true).' },
+      mode: { type: 'string', enum: ['dom', 'jsonld', 'hybrid'], description: 'Deterministic-only modes or hybrid (default).' },
+      save: { type: 'boolean', description: 'Save the result JSON to pages/.' },
+      maxTextChars: { type: 'integer', description: 'Text passed to the LLM (default 12000).' },
+    }, ['schema']),
+    execute: (args, exec) => client('POST', '/v1/extract', args, exec),
+  });
+
+  register({
+    name: 'browser_batch',
+    description:
+      'Run and manage background browser jobs. action=create queues tasks (concurrency 1-4, default 3; per-domain ' +
+      'rate limit; retries with backoff; checkpoints and resume). Supports schema extraction and a list→detail ' +
+      'scenario (pagination, candidate filters, all matches). Artifacts, progress JSONL, results JSONL, and export ' +
+      '(JSON/CSV) are saved under the service jobs directory. Actions: create, status, list, stop, resume, export, delete.',
+    parameters: params({
+      action: {
+        type: 'string',
+        enum: ['create', 'status', 'list', 'stop', 'resume', 'export', 'delete'],
+        description: 'Default create when task fields are supplied.',
+      },
+      id: { type: 'string', description: 'Job id for status/stop/resume/export/delete.' },
+      format: { type: 'string', enum: ['json', 'csv'], description: 'Export format (default json).' },
+      tasks: {
+        type: 'array',
+        items: { type: 'object', additionalProperties: true },
+        description: 'Task list, each {url, id?, meta?, schema?, llmFallback?}.',
+      },
+      urls: { type: 'array', items: { type: 'string' }, description: 'Shortcut for a URL task list.' },
+      url: { type: 'string', description: 'Single task URL.' },
+      name: { type: 'string' },
+      concurrency: { type: 'integer', description: 'Parallel tabs, 1-4 (default 3).' },
+      schema: { type: 'object', additionalProperties: true, description: 'Extraction schema applied to each task.' },
+      llmFallback: { type: 'boolean', description: 'Allow LLM fallback for missing fields.' },
+      rateLimit: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Per-domain pacing, e.g. {defaultRps:2, perDomain:{"example.com":{"requestsPerSecond":0.5}}} or {defaultRps:1, defaultMinIntervalMs:1000}.',
+      },
+      maxAttempts: { type: 'integer', description: 'Attempts per task (default 3).' },
+      backoff: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Retry backoff: {baseMs, factor, maxMs, jitter}.',
+      },
+      scenario: {
+        type: 'object',
+        additionalProperties: true,
+        description:
+          'list-detail scenario: {type:"list-detail", list:{candidateSelector, textSelector?, filter:{textMatches,urlMatches,minTextLength?}, maxCandidates?, pagination:{nextSelector,maxPages}}, details:{schema?, llmFallback?, artifacts?}}.',
+      },
+      artifacts: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Artifact switches: {enabled, html, dom, text, markdown, parse, network, networkBodies, screenshot, images, media, fullPage, frames, cookies, maxNetwork}.',
+      },
+      captcha: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Captcha handling: {enabled, action:"solve"|"report", solveTimeoutMs, waitMs}.',
+      },
+      webhook: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Webhook {url, events?, headers?}. Events: job.completed, job.failed, task.completed, task.failed.',
+      },
+      waitUntil: { type: 'string', enum: ['domcontentloaded', 'load', 'networkidle', 'commit'] },
+      waitForSelector: { type: 'string' },
+      waitMs: { type: 'integer' },
+      tasksOnly: { type: 'boolean', description: 'status: include task records (default false).' },
+    }),
+    async execute(args, exec) {
+      const action = args.action ?? 'create';
+      if (action === 'list') return client('GET', '/v1/jobs', undefined, exec);
+      if (action === 'create') {
+        const payload = { ...args };
+        delete payload.action;
+        delete payload.id;
+        delete payload.format;
+        delete payload.tasksOnly;
+        return client('POST', '/v1/jobs', payload, exec);
+      }
+      if (!args.id) throw new Error(`browser_batch ${action} requires id`);
+      const id = encodeURIComponent(args.id);
+      if (action === 'status') {
+        return client('GET', `/v1/jobs/${id}`, { tasks: args.tasksOnly === true ? 1 : 0 }, exec);
+      }
+      if (action === 'stop') return client('POST', `/v1/jobs/${id}/stop`, {}, exec);
+      if (action === 'resume') {
+        return client('POST', `/v1/jobs/${id}/resume`, args.concurrency ? { concurrency: args.concurrency } : {}, exec);
+      }
+      if (action === 'export') return client('GET', `/v1/jobs/${id}/export`, { format: args.format ?? 'json' }, exec);
+      if (action === 'delete') return client('DELETE', `/v1/jobs/${id}`, {}, exec);
+      throw new Error(`unsupported browser_batch action: ${action}`);
+    },
   });
 
   register({

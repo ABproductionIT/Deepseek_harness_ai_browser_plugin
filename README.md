@@ -4,7 +4,7 @@ Google Chrome Instruments is a plugin for DeepSeek Harness. It runs a real Googl
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.0.0.
+Version 1.1.0.
 
 ## Features
 
@@ -20,7 +20,9 @@ Version 1.0.0.
 - Captcha support. Detect common captcha widgets. Click the checkbox through the live panel. Report image and slider challenges.
 - Live panel. Use the AI Browser tab in the DSH right sidebar. Click, scroll, type, and take control of Chrome.
 - No cloud dependency for vision or OCR. No account is required. No domain allow list is required.
-- 28 tools. The tools use the `browser_*` name prefix.
+- 30 tools. The tools use the `browser_*` name prefix.
+- Schema extraction. Return JSON for a schema from CSS selectors, page metadata and JSON-LD, with an optional LLM fallback for missing fields.
+- Batch runner. Queue tasks, run 3-4 tabs in parallel, limit requests per domain, retry with backoff, checkpoint, resume, collect list→detail pages, save artifacts, export JSON/CSV and send webhooks.
 
 ## Requirements
 
@@ -84,6 +86,8 @@ The panel uses the current chat session ID. It does not open in a stale sidebar 
 | `browser_captcha` | Read the captcha status. Click the checkbox. Wait for a captcha to disappear. |
 | `browser_scrape` | Save a page package: HTML, DOM, text, Markdown, parsed data, frames, shadow DOM, images, network data, cookies, and a screenshot. |
 | `browser_crawl` | Follow page links with limits and filters. Save a package for each page. |
+| `browser_extract` | Extract JSON for a schema via DOM, metadata, JSON-LD and optional LLM fallback. |
+| `browser_batch` | Run and manage queued batch jobs with checkpoints, resume, artifacts and export. |
 | `browser_attach` | Attach to, detach from, or check a Chrome CDP endpoint. |
 | `browser_profiles` | List, create, use, import, or remove Chrome profiles. |
 | `browser_sessions` | Save, list, restore, or delete a set of browser tabs. |
@@ -106,6 +110,87 @@ The panel uses the current chat session ID. It does not open in a stale sidebar 
 | `browser_network` | Show requests, responses, status codes, headers, and captured bodies. |
 | `browser_console` | Show console messages and page errors. |
 | `browser_wait` | Wait for a selector, text, URL fragment, network idle state, or a fixed delay. |
+
+## Schema extraction and batch jobs
+
+### Extract a schema
+
+`browser_extract` accepts either a JSON Schema (properties can carry `x-extract` or `x-jsonld` hints) or a field map:
+
+```json
+{
+  "title": { "selector": "h1" },
+  "price": { "selector": ".price", "type": "number" },
+  "sku": { "jsonld": "sku" },
+  "summary": {}
+}
+```
+
+The tool tries the DOM selector, page metadata and JSON-LD first. A field with no selector can still be found in JSON-LD by name. The remaining fields go to the configured LLM endpoint. The result contains `data`, `fields` (the source of each field), `missing`, `sources`, `llm`, and `warnings`. Modes: `dom` and `jsonld` are deterministic-only; `hybrid` (the default) allows the LLM.
+
+Configure the LLM fallback with environment variables for the browser service:
+
+```bash
+BROWSERD_LLM_BASE_URL=https://api.deepseek.com/v1
+BROWSERD_LLM_MODEL=deepseek-chat
+BROWSERD_LLM_API_KEY=...
+```
+
+`BROWSERD_LLM_TIMEOUT_MS`, `BROWSERD_LLM_MAX_TOKENS`, and `BROWSERD_LLM_MAX_INPUT_CHARS` are optional. The endpoint must be OpenAI-compatible (`POST /chat/completions`). Without it, the tool still returns the deterministic result and lists the missing fields.
+
+### Batch jobs
+
+`browser_batch` runs jobs in the browser service. A job contains tasks (URLs), a concurrency limit (1-4, default 3), a per-domain rate limit, and retry settings.
+
+```json
+{
+  "action": "create",
+  "name": "catalog",
+  "urls": ["https://example.com/a", "https://example.com/b"],
+  "concurrency": 3,
+  "schema": { "title": { "selector": "h1" } },
+  "rateLimit": { "defaultRps": 1, "perDomain": { "example.com": { "requestsPerSecond": 0.5 } } },
+  "maxAttempts": 3,
+  "backoff": { "baseMs": 800, "factor": 2, "maxMs": 30000, "jitter": 0.2 }
+}
+```
+
+Use `action: "status"` with `id` to read progress. Use `action: "stop"` then `action: "resume"` to continue. Completed tasks are not repeated. Use `action: "export"` with `format: "json"` or `"csv"`. Jobs are saved under `<data-dir>/jobs/<job-id>/`:
+
+- `job.json` — job state and task checkpoints.
+- `progress.jsonl` — one event per line (job/task/candidate/attempt).
+- `results.jsonl` — one line per completed task.
+- `artifacts/<task-id>/attempt-<n>/` — page bundles: `dom.html`, `source.html`, `text.txt`, `screenshot.png`, `network.json`, `xhr.json`, `manifest.json`, `page.extract.json`, and `errors.json` when the task fails.
+
+A list→detail scenario uses one or more list URLs as tasks. It collects candidate links, optionally filters them, follows pagination, and extracts a detail schema for each candidate:
+
+```json
+{
+  "action": "create",
+  "url": "https://example.com/list?page=1",
+  "scenario": {
+    "type": "list-detail",
+    "list": {
+      "candidateSelector": "a.item",
+      "textSelector": ".title",
+      "filter": { "textMatches": "Sale", "urlMatches": "/item/" },
+      "maxCandidates": 100,
+      "pagination": { "nextSelector": "a.next", "maxPages": 5 }
+    },
+    "details": { "schema": { "title": { "selector": "h1" } } }
+  }
+}
+```
+
+Candidate selection and artifact options are in the tool parameter description. Captcha handling is enabled by default: a solvable checkbox is clicked, then the task retries. Blocked responses (HTTP 403/429/503 with challenge text) are retried with backoff. A browser/CDP failure restarts Chrome and retries the task. A stale result from an older run is discarded.
+
+Add a webhook to receive `job.completed`, `job.failed`, `task.completed`, and `task.failed` events:
+
+```json
+{ "webhook": { "url": "https://example.com/hook", "events": ["job.completed"] } }
+```
+
+The REST API exposes the same jobs at `GET/POST /v1/jobs`, `GET/DELETE /v1/jobs/<id>`, `POST /v1/jobs/<id>/stop`, `POST /v1/jobs/<id>/resume`, and `GET /v1/jobs/<id>/export?format=json|csv`. `GET /v1/healthz` reports the service version.
 
 ## Common workflows
 
@@ -151,6 +236,7 @@ The vision models load when the first vision request runs. They unload after 60 
 The browser service uses these endpoints:
 
 - `http://127.0.0.1:9333/healthz`
+- `http://127.0.0.1:9333/v1/jobs`
 - `http://127.0.0.1:9333/v1/...`
 - `http://127.0.0.1:9333/mcp`
 
@@ -232,7 +318,7 @@ curl -s -X POST http://127.0.0.1:9333/v1/search \
 
 ## MCP
 
-The MCP server uses the same 28 tools and three resources:
+The MCP server uses the same 30 tools and three resources:
 
 - `browser://current/source`
 - `browser://current/text`
@@ -300,6 +386,8 @@ The override replaces the complete `config` object. Include all required fields 
 | `dataDir` | `.browserd` | Logs, cache, and local service data. |
 | `token` | empty | Bearer token for the REST API. |
 | `timeoutMs` | `180000` | Tool call timeout. |
+
+LLM fallback settings come from the environment: `BROWSERD_LLM_BASE_URL`, `BROWSERD_LLM_API_KEY`, `BROWSERD_LLM_MODEL`, `BROWSERD_LLM_TIMEOUT_MS`, `BROWSERD_LLM_MAX_TOKENS`, `BROWSERD_LLM_MAX_INPUT_CHARS`. Job state is saved under `BROWSERD_JOBS_DIR` (default `<data-dir>/jobs`).
 
 ## Local service
 

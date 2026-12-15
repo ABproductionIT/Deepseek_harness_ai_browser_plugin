@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CaptchaManager } from './captcha.js';
 import { extractContent } from './content.js';
+import { extractPage } from './extract.js';
 import { ChromeController } from './chrome.js';
 import { HttpError, badRequest, notFound } from './errors.js';
 import { HumanMouse } from './human.js';
@@ -414,7 +415,7 @@ export class BrowserSession {
       tab: await this.#tabInfo(tab),
       requestedUrl: target,
       finalUrl: tab.page.url(),
-      httpStatus: response?.status ?? tab.status,
+      httpStatus: response?.status() ?? tab.status,
       elapsedMs: Date.now() - started,
       error,
     };
@@ -2080,6 +2081,66 @@ export class BrowserSession {
       };
     }
     return manifest;
+  }
+
+  /**
+   * Extract JSON that matches a schema from the active page. Deterministic
+   * sources (DOM selectors, meta tags, JSON-LD) run first; missing fields can
+   * be filled by the configured OpenAI-compatible LLM endpoint.
+   */
+  async extract({
+    tabId,
+    url,
+    schema,
+    llmFallback = true,
+    mode,
+    save = false,
+    html,
+    maxTextChars = 12_000,
+  } = {}) {
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+      throw badRequest('schema must be a JSON object');
+    }
+    let tab;
+    let opened = null;
+    if (url) {
+      opened = await this.open({ url, newTab: true });
+      tab = await this.getTab(opened.tab.id);
+    } else {
+      tab = await this.getTab(tabId);
+    }
+    const pageData = await collectPage(tab.page, {
+      includeMeta: true,
+      includeText: true,
+      includeLinks: false,
+      includeTables: false,
+      includeForms: false,
+      includeJsonLd: true,
+      includeShadow: false,
+      maxTextChars: Math.max(1_000, Math.min(Number(maxTextChars) || 12_000, 100_000)),
+    });
+    let htmlContent = html;
+    if (htmlContent === undefined && mode !== 'jsonld' && llmFallback !== false) {
+      const source = await this.source({ tabId: tab.id, format: 'html', save: false }).catch(() => null);
+      htmlContent = source?.content;
+    }
+    const result = await extractPage(tab.page, schema, {
+      pageData,
+      llmFallback,
+      mode,
+      llm: this.config.llm,
+      html: htmlContent,
+    });
+    result.tabId = tab.id;
+    if (save) {
+      const file = path.join(
+        this.config.pagesDir,
+        `${timestampSlug()}-extract-${safeHost(tab.page.url())}-${tab.id}.json`,
+      );
+      await fs.writeFile(file, JSON.stringify(result, null, 2), 'utf8');
+      result.path = file;
+    }
+    return result;
   }
 
   /**

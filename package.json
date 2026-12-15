@@ -1,8 +1,8 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
-  "description": "Google Chrome Instruments for DeepSeek Harness: a real Chrome browser with scraping, crawl, local object and scene detection, OCR, profiles, captcha support, and a live right-sidebar browser panel.",
+  "description": "Google Chrome Instruments for DeepSeek Harness: a real Chrome browser with scraping, crawl, schema extraction, batch jobs, local object and scene detection, OCR, profiles, captcha support, and a live right-sidebar browser panel.",
   "bin": {
     "browserd": "./bin/browserd.js",
     "browserd-mcp": "./bin/mcp-stdio.js"
@@ -11,7 +11,8 @@
     "start": "node bin/browserd.js",
     "mcp": "node bin/mcp-stdio.js",
     "test": "node test/e2e.mjs",
-    "install:dsh": "node install.mjs"
+    "install:dsh": "node install.mjs",
+    "test:batch": "node test/batch-extract.mjs"
   },
   "engines": {
     "node": ">=20.11"

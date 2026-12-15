@@ -111,6 +111,7 @@ async function stop(signal) {
   stopping = true;
   log(`received ${signal}; closing HTTP server (Chrome stays alive for the next session)`);
   server.close();
+  await server.batch?.shutdown().catch(() => {});
   await session.close();
   try {
     fs.rmSync(config.pidFile, { force: true });

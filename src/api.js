@@ -4,6 +4,7 @@ import path from 'node:path';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createMcpServer } from './mcp.js';
 import { BrowserdClient } from './client.js';
+import { BatchManager } from './batch.js';
 import { HttpError, badRequest } from './errors.js';
 
 const MAX_BODY = 8 * 1024 * 1024;
@@ -67,6 +68,7 @@ const queryOf = (url) => Object.fromEntries(url.searchParams.entries());
  */
 export function createApiServer(session, config) {
   fs.mkdirSync(config.dataDir, { recursive: true });
+  const batch = new BatchManager(session, config);
   const selfClient = new BrowserdClient({
     config,
     baseUrl: `http://127.0.0.1:${config.port}`,
@@ -115,7 +117,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '1.0.0',
+          version: '1.1.0',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -205,6 +207,31 @@ export function createApiServer(session, config) {
 
       if (pathname === '/v1/navigate' && req.method === 'POST') {
         sendJson(res, 200, await session.navigate({ url: params.url, tabId: params.tabId, waitUntil: params.waitUntil }));
+        return;
+      }
+
+      if (pathname === '/v1/extract' && (req.method === 'GET' || req.method === 'POST')) {
+        let schema = params.schema;
+        if (typeof schema === 'string') {
+          try {
+            schema = JSON.parse(schema);
+          } catch {
+            throw badRequest('schema must be a JSON object');
+          }
+        }
+        sendJson(
+          res,
+          200,
+          await session.extract({
+            tabId: params.tabId,
+            url: params.url,
+            schema,
+            llmFallback: truthy(params.llmFallback, true),
+            mode: params.mode,
+            save: truthy(params.save),
+            maxTextChars: params.maxTextChars,
+          }),
+        );
         return;
       }
 
@@ -689,6 +716,52 @@ export function createApiServer(session, config) {
         return;
       }
 
+      if (pathname === '/v1/jobs' && req.method === 'GET') {
+        sendJson(res, 200, { jobs: await batch.list() });
+        return;
+      }
+
+      if (pathname === '/v1/jobs' && req.method === 'POST') {
+        sendJson(res, 200, await batch.create(params));
+        return;
+      }
+
+      const jobMatch = pathname.match(/^\/v1\/jobs\/([^/]+)(?:\/(stop|resume|export))?$/);
+      if (jobMatch) {
+        const jobId = decodeURIComponent(jobMatch[1]);
+        const action = jobMatch[2];
+        if (!action && req.method === 'GET') {
+          sendJson(res, 200, await batch.status(jobId, { includeTasks: truthy(params.tasks, true) }));
+          return;
+        }
+        if (!action && req.method === 'DELETE') {
+          sendJson(res, 200, await batch.remove(jobId));
+          return;
+        }
+        if (action === 'stop' && req.method === 'POST') {
+          sendJson(res, 200, await batch.stop(jobId, { timeoutMs: num(params.timeoutMs, 15_000) }));
+          return;
+        }
+        if (action === 'resume' && req.method === 'POST') {
+          sendJson(res, 200, await batch.resume(jobId, { concurrency: params.concurrency }));
+          return;
+        }
+        if (action === 'export' && (req.method === 'GET' || req.method === 'POST')) {
+          const exported = await batch.export(jobId, params.format);
+          if (truthy(params.download)) {
+            res.writeHead(200, {
+              'content-type': exported.contentType,
+              'content-disposition': `attachment; filename="${exported.fileName}"`,
+              'cache-control': 'no-store',
+            });
+            res.end(exported.content);
+          } else {
+            sendJson(res, 200, exported);
+          }
+          return;
+        }
+      }
+
       if (pathname === '/v1/close' && req.method === 'POST') {
         sendJson(res, 200, await session.closeTab({ tabId: params.tabId }));
         return;
@@ -700,6 +773,7 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/shutdown' && req.method === 'POST') {
+        await batch.shutdown();
         await session.shutdown();
         sendJson(res, 200, { ok: true, chrome: 'closed' });
         return;
@@ -710,9 +784,11 @@ export function createApiServer(session, config) {
       const status =
         error instanceof HttpError
           ? error.status
-          : error?.name === 'TimeoutError'
-            ? 504
-            : 500;
+          : Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+            ? error.status
+            : error?.name === 'TimeoutError'
+              ? 504
+              : 500;
       const message = error?.message ?? String(error);
       if (process.env.BROWSERD_DEBUG) console.error('[browserd]', error);
       if (!res.headersSent) {
@@ -730,5 +806,6 @@ export function createApiServer(session, config) {
   server.requestTimeout = 180_000;
   server.headersTimeout = 200_000;
   server.keepAliveTimeout = 65_000;
+  server.batch = batch;
   return server;
 }

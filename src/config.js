@@ -101,6 +101,17 @@ export function loadConfig(overrides = {}) {
     maxNetworkBodyEntries: Number(
       overrides.maxNetworkBodyEntries ?? intEnv('BROWSERD_MAX_NETWORK_BODY_ENTRIES', 200),
     ),
+    jobsDir: path.resolve(
+      /** @type {string} */ (overrides.jobsDir ?? process.env.BROWSERD_JOBS_DIR ?? path.join(dataDir, 'jobs')),
+    ),
+    llm: {
+      baseUrl: String(overrides.llmBaseUrl ?? process.env.BROWSERD_LLM_BASE_URL ?? ''),
+      apiKey: String(overrides.llmApiKey ?? process.env.BROWSERD_LLM_API_KEY ?? ''),
+      model: String(overrides.llmModel ?? process.env.BROWSERD_LLM_MODEL ?? ''),
+      timeoutMs: Number(overrides.llmTimeoutMs ?? intEnv('BROWSERD_LLM_TIMEOUT_MS', 60_000)),
+      maxTokens: Number(overrides.llmMaxTokens ?? intEnv('BROWSERD_LLM_MAX_TOKENS', 4096)),
+      maxInputChars: Number(overrides.llmMaxInputChars ?? intEnv('BROWSERD_LLM_MAX_INPUT_CHARS', 24_000)),
+    },
     scrapesDir: path.resolve(
       /** @type {string} */ (overrides.scrapesDir ?? process.env.BROWSERD_SCRAPES_DIR ?? path.join(ROOT, 'scrapes')),
     ),
@@ -120,6 +131,8 @@ export function loadConfig(overrides = {}) {
       'browser_screenshot supports annotate:true for numbered visual marks. ' +
       'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
       'browser_crawl follows same-domain links with depth/page limits. ' +
+      'browser_extract extracts schema-shaped JSON via DOM, meta, JSON-LD and an optional LLM fallback. ' +
+      'browser_batch runs queued jobs with 1-4 parallel tabs, per-domain rate limits, retries, checkpoints/resume, list-detail scenarios, artifacts, JSON/CSV export and webhooks. ' +
       'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled, load lazily on first use and auto-unload after idle (action=enable/disable/status available). ' +
       'When the user says to close the browser, call browser_shutdown: it closes the AI Browser tab in the DSH panel and shuts Chrome down. ' +
       'browser_close only closes one Chrome tab and leaves the panel open. ' +
@@ -141,6 +154,7 @@ export function ensureDirs(config) {
     config.downloadsDir,
     config.imagesDir,
     config.scrapesDir,
+    config.jobsDir,
   ]) {
     fs.mkdirSync(dir, { recursive: true });
   }

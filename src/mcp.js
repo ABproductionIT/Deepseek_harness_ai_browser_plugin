@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '1.0.0' },
+    { name: 'aibrowser', version: '1.1.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -564,6 +564,73 @@ export function createMcpServer(client, config) {
       },
     },
     wrap(async (args) => json(await call('POST', '/v1/wait', args))),
+  );
+
+  server.registerTool(
+    'browser_extract',
+    {
+      title: 'Extract structured data',
+      description:
+        'Extract JSON from the active page or a URL against a schema. Uses CSS selectors (x-extract hints or a field map), page meta and JSON-LD first, then an optional configured LLM fallback for missing fields.',
+      inputSchema: {
+        tabId: z.string().optional(),
+        url: z.string().optional(),
+        schema: z.record(z.string(), z.any()).describe('JSON Schema or field map.'),
+        llmFallback: z.boolean().optional().describe('Default true.'),
+        mode: z.enum(['dom', 'jsonld', 'hybrid']).optional(),
+        save: z.boolean().optional(),
+        maxTextChars: z.number().int().optional(),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/extract', args))),
+  );
+
+  server.registerTool(
+    'browser_batch',
+    {
+      title: 'Batch jobs',
+      description:
+        'Create and manage background browser jobs: parallel tabs, per-domain rate limits, retries, checkpoints, resume, schema extraction, list→detail scenarios, artifacts, JSON/CSV export and webhooks.',
+      inputSchema: {
+        action: z.enum(['create', 'status', 'list', 'stop', 'resume', 'export', 'delete']).optional(),
+        id: z.string().optional(),
+        format: z.enum(['json', 'csv']).optional(),
+        urls: z.array(z.string()).optional(),
+        tasks: z.array(z.record(z.string(), z.any())).optional(),
+        url: z.string().optional(),
+        name: z.string().optional(),
+        concurrency: z.number().int().min(1).max(4).optional(),
+        schema: z.record(z.string(), z.any()).optional(),
+        llmFallback: z.boolean().optional(),
+        rateLimit: z.record(z.string(), z.any()).optional(),
+        maxAttempts: z.number().int().min(1).max(20).optional(),
+        backoff: z.record(z.string(), z.any()).optional(),
+        scenario: z.record(z.string(), z.any()).optional(),
+        artifacts: z.record(z.string(), z.any()).optional(),
+        captcha: z.record(z.string(), z.any()).optional(),
+        webhook: z.record(z.string(), z.any()).optional(),
+        waitUntil: z.enum(['domcontentloaded', 'load', 'networkidle', 'commit']).optional(),
+        waitForSelector: z.string().optional(),
+        waitMs: z.number().int().optional(),
+        tasksOnly: z.boolean().optional(),
+      },
+    },
+    wrap(async (args) => {
+      const action = args?.action ?? 'create';
+      if (action === 'list') return json(await call('GET', '/v1/jobs'));
+      if (action === 'create') {
+        const { action: _a, id: _i, format: _f, tasksOnly: _t, ...payload } = args ?? {};
+        return json(await call('POST', '/v1/jobs', payload));
+      }
+      if (!args?.id) throw new Error(`browser_batch ${action} requires id`);
+      const id = encodeURIComponent(args.id);
+      if (action === 'status') return json(await call('GET', `/v1/jobs/${id}`, null, { query: { tasks: args.tasksOnly === true ? 1 : 0 } }));
+      if (action === 'stop') return json(await call('POST', `/v1/jobs/${id}/stop`, {}));
+      if (action === 'resume') return json(await call('POST', `/v1/jobs/${id}/resume`, args.concurrency ? { concurrency: args.concurrency } : {}));
+      if (action === 'export') return json(await call('GET', `/v1/jobs/${id}/export`, null, { query: { format: args.format ?? 'json' } }));
+      if (action === 'delete') return json(await call('DELETE', `/v1/jobs/${id}`, {}));
+      throw new Error(`unsupported browser_batch action: ${action}`);
+    }),
   );
 
   // Live resources: useful for MCP clients that prefer pull-based page state.
