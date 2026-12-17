@@ -26,7 +26,15 @@ window.__ModuleLoader__.load({
       const base = liveBase();
       if (!value) return base;
       if (isLiveUrl(value)) return value;
-      if (/^https?:\/\//i.test(String(value))) return `${base}?url=${encodeURIComponent(value)}`;
+      if (/^https?:\/\//i.test(String(value))) {
+        try {
+          const url = new URL(base);
+          url.searchParams.set("url", value);
+          return url.toString();
+        } catch {
+          return `${base}?url=${encodeURIComponent(value)}`;
+        }
+      }
       return base;
     }
 

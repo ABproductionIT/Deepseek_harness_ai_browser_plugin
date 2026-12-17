@@ -117,7 +117,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '1.1.0',
+          version: '1.2.0',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -583,6 +583,7 @@ export function createApiServer(session, config) {
             tabId: params.tabId,
             x: num(params.x, 0),
             y: num(params.y, 0),
+            keepActive: truthy(params.keepActive),
           }),
         );
         return;
@@ -617,6 +618,7 @@ export function createApiServer(session, config) {
             dx: num(params.dx, 0),
             smooth: truthy(params.smooth),
             fast: truthy(params.fast),
+            keepActive: truthy(params.keepActive),
           }),
         );
         return;
@@ -655,6 +657,7 @@ export function createApiServer(session, config) {
           annotate: truthy(params.annotate),
           maxMarks: num(params.maxMarks, 60),
           save: truthy(params.save, true),
+          keepActive: truthy(params.keepActive),
         });
         if (truthy(params.inline)) {
           const buffer = Buffer.from(result.base64, 'base64');
@@ -686,7 +689,11 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/console' && req.method === 'GET') {
-        sendJson(res, 200, await session.consoleLogs({ tabId: params.tabId, limit: num(params.limit, 100) }));
+        sendJson(
+          res,
+          200,
+          await session.consoleLogs({ tabId: params.tabId, limit: num(params.limit, 100), all: truthy(params.all) }),
+        );
         return;
       }
 

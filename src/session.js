@@ -98,6 +98,9 @@ export class BrowserSession {
     this.panelCloseActive = false;
     this.panelCloseTimer = null;
     this.panelOpen = new Map();
+    /** Global console tail shared by all tabs (labels include the tab id). */
+    this.consoleLog = [];
+    this.consoleSeq = 0;
   }
 
   /** Mark a browser request made by the agent (not by the live panel). */
@@ -261,23 +264,26 @@ export class BrowserSession {
       page.title().then((title) => (tab.title = title)).catch(() => {});
     });
 
-    page.on('console', (message) => {
-      if (tab.console.length >= 200) tab.console.shift();
-      tab.console.push({
+    const pushConsole = (type, text) => {
+      const entry = {
         at: new Date().toISOString(),
-        type: message.type(),
-        text: message.text().slice(0, 4000),
+        type,
+        text: String(text ?? '').slice(0, 4000),
+      };
+      if (tab.console.length >= 200) tab.console.shift();
+      tab.console.push(entry);
+      this.consoleLog.push({
+        ...entry,
+        seq: ++this.consoleSeq,
+        tabId: tab.id,
+        tabTitle: tab.title || '',
+        tabUrl: page.url(),
       });
-    });
+      if (this.consoleLog.length > 500) this.consoleLog.shift();
+    };
 
-    page.on('pageerror', (error) => {
-      if (tab.console.length >= 200) tab.console.shift();
-      tab.console.push({
-        at: new Date().toISOString(),
-        type: 'pageerror',
-        text: String(error?.stack ?? error?.message ?? error).slice(0, 4000),
-      });
-    });
+    page.on('console', (message) => pushConsole(message.type(), message.text()));
+    page.on('pageerror', (error) => pushConsole('pageerror', error?.stack ?? error?.message ?? error));
 
     page.on('dialog', async (dialog) => {
       tab.dialogs.push({
@@ -350,7 +356,7 @@ export class BrowserSession {
     };
   }
 
-  async getTab(tabId) {
+  async getTab(tabId, { activate = true } = {}) {
     await this.ensure();
     const id = tabId || this.activeTabId;
     const tab = id ? this.tabs.get(id) : null;
@@ -359,7 +365,7 @@ export class BrowserSession {
       this.tabs.delete(tab.id);
       throw new HttpError(410, `tab ${tab.id} is closed`);
     }
-    if (tabId) this.activeTabId = tab.id;
+    if (tabId && activate) this.activeTabId = tab.id;
     return tab;
   }
 
@@ -591,8 +597,8 @@ export class BrowserSession {
   }
 
   /** Move the real mouse (hover state) and report the CSS cursor under it. */
-  async hover({ tabId, x, y } = {}) {
-    const tab = await this.getTab(tabId);
+  async hover({ tabId, x, y, keepActive = false } = {}) {
+    const tab = await this.getTab(tabId, { activate: !keepActive });
     const px = Number(x);
     const py = Number(y);
     if (!Number.isFinite(px) || !Number.isFinite(py)) throw badRequest('x and y are required');
@@ -616,8 +622,8 @@ export class BrowserSession {
     return { cursor };
   }
 
-  async scroll({ tabId, dy = 600, dx = 0, smooth = false, fast = false } = {}) {
-    const tab = await this.getTab(tabId);
+  async scroll({ tabId, dy = 600, dx = 0, smooth = false, fast = false, keepActive = false } = {}) {
+    const tab = await this.getTab(tabId, { activate: !keepActive });
     const page = tab.page;
     if (fast) {
       await page.mouse.wheel(Number(dx), Number(dy));
@@ -1131,8 +1137,9 @@ export class BrowserSession {
     annotate = false,
     maxMarks = 60,
     save = true,
+    keepActive = false,
   } = {}) {
-    const tab = await this.getTab(tabId);
+    const tab = await this.getTab(tabId, { activate: !keepActive });
     const type = ['jpeg', 'jpg'].includes(String(format ?? '').toLowerCase()) ? 'jpeg' : 'png';
     const extension = type === 'jpeg' ? 'jpg' : 'png';
     const file = path.join(
@@ -1299,7 +1306,11 @@ export class BrowserSession {
     };
   }
 
-  async consoleLogs({ tabId, limit = 100 } = {}) {
+  async consoleLogs({ tabId, limit = 100, all = false } = {}) {
+    if (all) {
+      const capped = Math.max(1, Math.min(Number(limit) || 500, 500));
+      return { all: true, total: this.consoleLog.length, entries: this.consoleLog.slice(-capped) };
+    }
     const tab = await this.getTab(tabId);
     const capped = Math.max(1, Math.min(Number(limit) || 100, 200));
     return { tabId: tab.id, entries: tab.console.slice(-capped) };

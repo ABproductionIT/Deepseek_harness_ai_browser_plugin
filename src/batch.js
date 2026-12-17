@@ -159,7 +159,7 @@ function normalizeSpec(raw = {}) {
   const scenario = normalizeScenario(raw.scenario);
   const spec = {
     name: String(raw.name ?? raw.title ?? '').slice(0, 200),
-    concurrency: clamp(raw.concurrency, 1, 4, 3),
+    concurrency: clamp(raw.concurrency, 1, 6, 3),
     rateLimit: normalizeRateLimit(raw.rateLimit),
     maxAttempts: clamp(raw.maxAttempts ?? raw.retries, 1, 20, 3),
     backoff: {

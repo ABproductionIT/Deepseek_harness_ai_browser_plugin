@@ -447,7 +447,7 @@ export function apply(ctx, rawConfig = {}) {
   register({
     name: 'browser_batch',
     description:
-      'Run and manage background browser jobs. action=create queues tasks (concurrency 1-4, default 3; per-domain ' +
+      'Run and manage background browser jobs. action=create queues tasks (concurrency 1-6, default 3; per-domain ' +
       'rate limit; retries with backoff; checkpoints and resume). Supports schema extraction and a list→detail ' +
       'scenario (pagination, candidate filters, all matches). Artifacts, progress JSONL, results JSONL, and export ' +
       '(JSON/CSV) are saved under the service jobs directory. Actions: create, status, list, stop, resume, export, delete.',
@@ -467,7 +467,7 @@ export function apply(ctx, rawConfig = {}) {
       urls: { type: 'array', items: { type: 'string' }, description: 'Shortcut for a URL task list.' },
       url: { type: 'string', description: 'Single task URL.' },
       name: { type: 'string' },
-      concurrency: { type: 'integer', description: 'Parallel tabs, 1-4 (default 3).' },
+      concurrency: { type: 'integer', description: 'Parallel tabs, 1-6 (default 3).' },
       schema: { type: 'object', additionalProperties: true, description: 'Extraction schema applied to each task.' },
       llmFallback: { type: 'boolean', description: 'Allow LLM fallback for missing fields.' },
       rateLimit: {

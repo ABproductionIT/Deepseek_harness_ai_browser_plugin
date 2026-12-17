@@ -4,7 +4,7 @@ Google Chrome Instruments is a plugin for DeepSeek Harness. It runs a real Googl
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.1.0.
+Version 1.2.0.
 
 ## Features
 
@@ -18,11 +18,11 @@ Version 1.1.0.
 - Profiles. Create, import, use, and remove Chrome user-data directories.
 - Attach mode. Connect to another running Chrome through a CDP endpoint.
 - Captcha support. Detect common captcha widgets. Click the checkbox through the live panel. Report image and slider challenges.
-- Live panel. Use the AI Browser tab in the DSH right sidebar. Click, scroll, type, and take control of Chrome.
+- Live panel. Use the AI Browser tab in the DSH right sidebar. It shows up to 6 Chrome tabs as a grid, an address bar, and the last 500 console logs with the source tab. Click, scroll, type, and take control of Chrome.
 - No cloud dependency for vision or OCR. No account is required. No domain allow list is required.
 - 30 tools. The tools use the `browser_*` name prefix.
 - Schema extraction. Return JSON for a schema from CSS selectors, page metadata and JSON-LD, with an optional LLM fallback for missing fields.
-- Batch runner. Queue tasks, run 3-4 tabs in parallel, limit requests per domain, retry with backoff, checkpoint, resume, collect list→detail pages, save artifacts, export JSON/CSV and send webhooks.
+- Batch runner. Queue tasks, run 1-6 tabs in parallel, limit requests per domain, retry with backoff, checkpoint, resume, collect list→detail pages, save artifacts, export JSON/CSV and send webhooks.
 
 ## Requirements
 
@@ -66,7 +66,10 @@ The AI Browser tab is the live view of the browser service.
 - A link in a chat opens the AI Browser tab and loads the link in Chrome.
 - The plugin sets the built-in DSH iframe browser to disabled.
 - If the browser panel is closed, the agent can open it again with the next browser tool call.
-- The tab has an address bar, Back, Forward, Reload, and an Open in new window button.
+- The top half shows up to 6 Chrome tabs as a grid. The active tab is outlined. Use the tab header to select a tab.
+- The bottom half shows the last 500 console messages and page errors from all tabs. Each line starts with #N, which is the number of the tab in the grid row. A closed tab is shown as t<tab-id>.
+- The address bar is always visible. Press Enter to load the URL in the selected tab.
+- The panel does not use Back, Forward, Reload, or Open in new window buttons. Use the address bar and the agent tools instead.
 - The tab sends clicks, wheel events, keys, and pointer movement to Chrome.
 - If the agent is active, the panel shows **Take control**. Select it to control Chrome yourself.
 - The Chrome window is hidden by default. Set `headless: false` in the plugin configuration to show it.
@@ -75,6 +78,8 @@ The AI Browser tab is the live view of the browser service.
 - The pane sets a local override for the live view URL. Use this key in the DSH console: `aibrowser.liveUrl`.
 
 The panel uses the current chat session ID. It does not open in a stale sidebar session.
+
+Tile screenshots, pointer-move checks, and wheel events keep the current active tab unchanged. A click on a tab header, or a click in a tab image, selects that tab. This prevents the grid refresh from moving the address bar to another tab.
 
 ## Tools
 
@@ -140,7 +145,7 @@ BROWSERD_LLM_API_KEY=...
 
 ### Batch jobs
 
-`browser_batch` runs jobs in the browser service. A job contains tasks (URLs), a concurrency limit (1-4, default 3), a per-domain rate limit, and retry settings.
+`browser_batch` runs jobs in the browser service. A job contains tasks (URLs), a concurrency limit (1-6, default 3), a per-domain rate limit, and retry settings.
 
 ```json
 {

@@ -5,215 +5,475 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Browser Live</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1116; --bar:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; }
+  :root { color-scheme: dark; --bg:#0e1116; --bar:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; --danger:#f85149; --warn:#d29922; --info:#79c0ff; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
-  #app { display: flex; flex-direction: column; height: 100%; }
-  .bar { display: flex; gap: 6px; align-items: center; padding: 7px 9px; background: var(--bar); border-bottom: 1px solid var(--line); }
-  .bar input { min-width: 0; flex: 1; background:#0d1117; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
-  button { background:#21262d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 9px; cursor:pointer; font:inherit; white-space:nowrap; }
+  button { background:#21262d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; cursor:pointer; font:inherit; white-space:nowrap; }
   button:hover { border-color:#8b949e; }
-  #status { color:var(--muted); max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #stage { flex:1; min-height:0; display:flex; align-items:flex-start; justify-content:center; overflow:hidden; position:relative; background:#000; padding:6px; }
-  #screen { max-width:100%; max-height:100%; width:auto; height:auto; cursor:default; border:1px solid #222; border-radius:2px; background:#111; }
-  #empty { position:absolute; color:var(--muted); margin-top:40px; }
-  #takeover { position:absolute; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:rgba(13,17,23,.32); }
-  #takeover[hidden], #releaseBtn[hidden] { display:none; }
-  #takeControlBtn { padding:12px 24px; font-size:15px; font-weight:600; background:var(--accent); border-color:#4c9aff; border-radius:999px; box-shadow:0 10px 28px rgba(0,0,0,.4); }
-  #takeControlBtn:hover { background:#388bfd; }
-  #takeover .sub { color:#d0d7de; font-size:12px; background:rgba(0,0,0,.45); padding:4px 11px; border-radius:999px; }
-  #releaseBtn { position:absolute; top:12px; right:12px; z-index:4; padding:5px 10px; border-radius:999px; background:rgba(22,27,34,.92); font-size:12px; }
+  button[hidden] { display:none; }
+  #app { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); height: 100%; }
+  .bar { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .bar input { min-width: 0; flex: 1; background:#0d1117; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  .bar input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  #status { color:var(--muted); max-width:38%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+  #controlBtn { font-size:11px; padding:4px 8px; }
+  #controlBtn.take { background:var(--accent); border-color:#4c9aff; font-weight:600; }
+  #gridWrap { min-height: 0; position: relative; background:#000; overflow:auto; padding:6px; }
+  #grid { display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:6px; align-content:start; }
+  #grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+  #grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; pointer-events:none; }
+  #empty[hidden] { display:none; }
+  .tile { display:flex; flex-direction:column; min-width:0; background:#0d1117; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .tile.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .tile-head { display:flex; align-items:center; gap:5px; padding:4px 6px; background:var(--bar); border-bottom:1px solid var(--line); cursor:pointer; font-size:11px; user-select:none; }
+  .tile-index { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .tile-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tile-url { color:var(--muted); max-width:42%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+  .tile-screen { position:relative; background:#111; min-height:78px; }
+  .tile-screen img { display:block; width:100%; height:auto; background:#111; cursor:default; outline:none; }
+  .tile-screen.offline { min-height:78px; }
+  .tile-screen.offline img { opacity:.18; }
+  .placeholder { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:11px; pointer-events:none; }
+  .placeholder[hidden] { display:none; }
+  .tile-screen.offline .placeholder { color:var(--danger); }
+  #logWrap { min-height: 0; display:flex; flex-direction:column; background:#0b0f14; border-top:1px solid var(--line); }
+  .log-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--bar); border-bottom:1px solid var(--line); color:var(--muted); font-size:11px; }
+  #logs { flex:1 1 auto; min-height:0; overflow-y:auto; padding:4px 6px; font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .log-line { display:flex; gap:6px; padding:1px 0; border-bottom:1px solid rgba(48,54,61,.35); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .log-tab { color:var(--accent); flex:0 0 auto; font-weight:600; }
+  .log-time { color:var(--muted); flex:0 0 auto; }
+  .log-type { flex:0 0 auto; }
+  .log-text { min-width:0; }
+  .log-line.level-error .log-tab, .log-line.level-error .log-type { color:var(--danger); }
+  .log-line.level-warn .log-type { color:var(--warn); }
+  .log-line.level-info .log-type { color:var(--info); }
+  .log-empty { color:var(--muted); padding:6px; }
 </style>
 </head>
 <body>
 <div id="app">
   <div class="bar">
-    <button id="openBtn" title="Launch or reconnect Chrome">Chrome</button>
-    <button id="backBtn" title="Back">←</button>
-    <button id="fwdBtn" title="Forward">→</button>
-    <button id="reloadBtn" title="Reload">⟳</button>
-    <button id="popBtn" title="Open AI Browser in a new window" aria-label="Open AI Browser in a new window">↗</button>
-    <input id="url" placeholder="https://..." spellcheck="false" />
-    <button id="goBtn">Go</button>
+    <input id="url" placeholder="https://..." spellcheck="false" autocomplete="off" aria-label="Address" />
     <span id="status">connecting…</span>
+    <button id="controlBtn" hidden>Take control</button>
   </div>
-  <div id="stage">
-    <div id="empty">Loading live Chrome view…</div>
-    <img id="screen" alt="Live Chrome view" tabindex="0" title="Live Chrome view" />
-    <div id="takeover" hidden>
-      <button id="takeControlBtn">Take control</button>
-      <div class="sub">Click, scroll and type directly in Chrome</div>
-    </div>
-    <button id="releaseBtn" hidden>Release control</button>
+  <div id="gridWrap">
+    <div id="grid"></div>
+    <div id="empty">No open tabs</div>
+  </div>
+  <div id="logWrap">
+    <div class="log-head"><span>Console logs</span><span id="logCount">0 / 500</span></div>
+    <div id="logs"><div class="log-empty">No console logs yet</div></div>
   </div>
 </div>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const screen = $('screen');
-  const empty = $('empty');
-  const status = $('status');
+  const grid = $('grid');
   const url = $('url');
-  const takeover = $('takeover');
-  const takeControlBtn = $('takeControlBtn');
-  const releaseBtn = $('releaseBtn');
-  let aiActive = false;
-  let userControl = false;
-  let manual = true;
-  const applyControl = () => {
-    manual = !aiActive || userControl;
-    takeover.hidden = manual;
-    releaseBtn.hidden = !userControl;
-    if (!manual) screen.style.cursor = 'default';
-  };
-  const claimControl = () => {
-    if (!userControl) {
-      userControl = true;
-      applyControl();
-    }
-  };
+  const status = $('status');
+  const controlBtn = $('controlBtn');
+  const empty = $('empty');
+  const logs = $('logs');
+  const logCount = $('logCount');
   const params = new URLSearchParams(location.search);
   const token = params.get('token') || '';
-  const headers = () => ({ 'content-type': 'application/json', 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) });
+  const headers = (extra = {}) => ({
+    'x-aibrowser-panel': '1',
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  });
+  const getJson = async (path) => {
+    const res = await fetch(path, { cache: 'no-store', headers: headers(), signal: AbortSignal.timeout?.(8000) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || String(res.status));
+    return text ? JSON.parse(text) : {};
+  };
   const json = async (path, body) => {
-    const res = await fetch(path, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) });
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify(body ?? {}),
+      signal: AbortSignal.timeout?.(12000),
+    });
     const value = await res.text();
     if (!res.ok) throw new Error(value || String(res.status));
     return value ? JSON.parse(value) : {};
   };
-  let inFlight = false;
+
+  let allTabs = [];
+  let visibleTabs = [];
+  let activeId = null;
+  let agentActive = false;
+  let userControl = false;
+  let manual = true;
+  let closing = false;
+  let statusUntil = 0;
   let lastScroll = 0;
   let keyQueue = Promise.resolve();
-  let closing = false;
-  async function frame() {
-    if (closing || inFlight || document.hidden) return;
-    inFlight = true;
+  const tileMap = new Map();
+  let tileList = [];
+  let lastLogSignature = '';
+  let logsStick = true;
+
+  function flash(message) {
+    status.textContent = String(message ?? '').slice(0, 180);
+    statusUntil = Date.now() + 2000;
+  }
+
+  function updateControl() {
+    manual = !agentActive || userControl;
+    const show = agentActive || userControl;
+    controlBtn.hidden = !show;
+    controlBtn.textContent = userControl ? 'Release control' : 'Take control';
+    controlBtn.classList.toggle('take', !userControl);
+    controlBtn.title = userControl ? 'Stop manual control' : 'Click, scroll and type directly in Chrome';
+  }
+
+  function countText() {
+    const total = allTabs.length;
+    if (total === 0) return '0 tabs';
+    return total > 6 ? `6 of ${total} tabs` : `${total} tab${total === 1 ? '' : 's'}`;
+  }
+
+  function updateSelection() {
+    for (const [id, tile] of tileMap) tile.root.classList.toggle('selected', id === activeId);
+    const tab = visibleTabs.find((item) => item.id === activeId);
+    if (tab && document.activeElement !== url) url.value = tab.url || '';
+  }
+
+  function updateEmpty() {
+    empty.hidden = visibleTabs.length > 0;
+  }
+
+  function selectSix(list) {
+    const sorted = [...list].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    if (sorted.length <= 6) return sorted;
+    const chosen = new Set();
+    const active = sorted.find((tab) => tab.active);
+    if (active) chosen.add(active.id);
+    for (let index = sorted.length - 1; index >= 0 && chosen.size < 6; index -= 1) {
+      chosen.add(sorted[index].id);
+    }
+    return sorted.filter((tab) => chosen.has(tab.id));
+  }
+
+  function makeTile(id) {
+    const root = document.createElement('div');
+    root.className = 'tile';
+    root.dataset.tabId = id;
+    root.innerHTML =
+      '<div class="tile-head"><span class="tile-index"></span><span class="tile-title"></span><span class="tile-url"></span></div>' +
+      '<div class="tile-screen"><img alt="" draggable="false" tabindex="0" /><div class="placeholder">…</div></div>';
+    const head = root.querySelector('.tile-head');
+    const index = root.querySelector('.tile-index');
+    const title = root.querySelector('.tile-title');
+    const tabUrl = root.querySelector('.tile-url');
+    const screen = root.querySelector('.tile-screen');
+    const img = root.querySelector('img');
+    const placeholder = root.querySelector('.placeholder');
+    const tile = { id, root, head, index, title, tabUrl, screen, img, placeholder };
+    head.addEventListener('click', () => {
+      selectTab(id).catch(() => {});
+    });
+    img.addEventListener('load', () => {
+      placeholder.hidden = true;
+      screen.classList.remove('offline');
+    });
+    img.addEventListener('error', () => {
+      screen.classList.add('offline');
+      placeholder.hidden = false;
+      placeholder.textContent = 'no view';
+    });
+    img.addEventListener('mouseleave', () => {
+      if (manual) img.style.cursor = 'default';
+    });
+    img.addEventListener('mousemove', (event) => hoverPoint(tile, event));
+    img.addEventListener('click', (event) => clickPoint(tile, event));
+    img.addEventListener('wheel', (event) => wheelPoint(tile, event), { passive: false });
+    return tile;
+  }
+
+  function updateGridColumns() {
+    const count = visibleTabs.length;
+    grid.classList.toggle('cols-1', count <= 1);
+    grid.classList.toggle('cols-2', count === 2);
+    grid.classList.toggle('cols-3', count >= 3);
+  }
+
+  function renderTabs() {
+    const keep = new Set(visibleTabs.map((tab) => tab.id));
+    for (const [id, tile] of tileMap) {
+      if (keep.has(id)) continue;
+      tile.root.remove();
+      tileMap.delete(id);
+    }
+    visibleTabs.forEach((tab, index) => {
+      let tile = tileMap.get(tab.id);
+      if (!tile) {
+        tile = makeTile(tab.id);
+        tileMap.set(tab.id, tile);
+      }
+      tile.index.textContent = String(index + 1);
+      tile.title.textContent = tab.title || 'Untitled';
+      tile.tabUrl.textContent = tab.url || '';
+      grid.appendChild(tile.root);
+    });
+    tileList = visibleTabs.map((tab) => tileMap.get(tab.id)).filter(Boolean);
+    updateGridColumns();
+    updateEmpty();
+    updateSelection();
+    lastLogSignature = '';
+    if (Date.now() > statusUntil) status.textContent = countText();
+  }
+
+  async function refreshTabs() {
+    const value = await getJson('/v1/tabs');
+    allTabs = Array.isArray(value) ? value : value.tabs || [];
+    visibleTabs = selectSix(allTabs);
+    const active = visibleTabs.find((tab) => tab.active) || visibleTabs[0] || null;
+    activeId = active ? active.id : null;
+    renderTabs();
+  }
+
+  async function selectTab(id) {
+    if (!id) return;
     try {
-      const res = await fetch(`/v1/screenshot?inline=1&save=0&format=jpeg&quality=70&t=${Date.now()}`, { cache: 'no-store', headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+      await json('/v1/select', { tabId: id });
+    } catch {
+      /* keep the local selection even if the tab just closed */
+    }
+    activeId = id;
+    updateSelection();
+  }
+
+  async function capture(tile) {
+    if (!tile.root.isConnected) return;
+    try {
+      const res = await fetch(
+        `/v1/screenshot?tabId=${encodeURIComponent(tile.id)}&inline=1&save=0&format=jpeg&quality=65&keepActive=1&t=${Date.now()}`,
+        { cache: 'no-store', headers: headers(), signal: AbortSignal.timeout?.(8000) },
+      );
       if (!res.ok) throw new Error(await res.text());
       const blob = await res.blob();
       const next = URL.createObjectURL(blob);
-      const old = screen.src;
-      screen.src = next;
-      if (old.startsWith('blob:')) URL.revokeObjectURL(old);
-      empty.style.display = 'none';
-      status.textContent = 'live';
-    } catch (error) {
-      empty.style.display = 'block';
-      empty.textContent = String(error.message || error).replace(/^Error:\s*/, '').slice(0, 240);
-      status.textContent = 'offline';
-    } finally {
-      inFlight = false;
+      const previous = tile.img.src;
+      tile.img.src = next;
+      if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+      tile.placeholder.hidden = true;
+      tile.screen.classList.remove('offline');
+    } catch {
+      tile.screen.classList.add('offline');
+      tile.placeholder.hidden = false;
+      tile.placeholder.textContent = 'no view';
     }
   }
-  async function state() {
+
+  async function shootLoop() {
+    if (closing) return;
+    if (!document.hidden) {
+      for (const tile of tileList) {
+        if (closing) break;
+        await capture(tile);
+      }
+    }
+    const count = tileList.length;
+    setTimeout(shootLoop, count <= 2 ? 350 : count <= 4 ? 600 : 900);
+  }
+
+  async function tabsLoop() {
     if (closing) return;
     try {
-      const res = await fetch('/v1/state', { headers: { 'x-aibrowser-panel': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) } });
-      if (!res.ok) return;
-      const value = await res.json();
+      await refreshTabs();
+    } catch {
+      status.textContent = 'offline';
+      statusUntil = Date.now() + 1500;
+    }
+    setTimeout(tabsLoop, 1000);
+  }
+
+  async function stateLoop() {
+    if (closing) return;
+    try {
+      const value = await getJson('/v1/state');
       if (value.panelClose) {
         closing = true;
         try {
           if (window.parent !== window) window.parent.postMessage({ type: 'aibrowser:close' }, '*');
-        } catch { /* standalone popout */ }
+        } catch {
+          /* standalone window */
+        }
         return;
       }
-      aiActive = Boolean(value.agentActive);
-      applyControl();
-      if (value.tab) {
-        status.textContent = `${value.tab.title || 'page'} — ${value.tab.url || ''}`;
-        if (document.activeElement !== url) url.value = value.tab.url || '';
-      }
-    } catch { /* keep frame status */ }
+      agentActive = Boolean(value.agentActive);
+      updateControl();
+    } catch {
+      /* keep the current state */
+    }
+    setTimeout(stateLoop, 1600);
   }
-  setInterval(frame, 300);
-  setInterval(state, 1600);
-  frame(); state();
 
-  // /live?url=https://... opens the URL in the real Chrome, not in an iframe.
-  const initialUrl = params.get('url');
-  if (initialUrl) {
-    history.replaceState(null, '', '/live');
-    json('/v1/navigate', { url: initialUrl }).then(state).catch((e) => { status.textContent = e.message.slice(0, 160); });
+  function logTabLabel(entry) {
+    const index = visibleTabs.findIndex((tab) => tab.id === entry.tabId);
+    if (index >= 0) {
+      const tab = visibleTabs[index];
+      return { label: `#${index + 1}`, title: `${tab.title || 'Untitled'} — ${tab.url || ''}` };
+    }
+    const tab = allTabs.find((item) => item.id === entry.tabId);
+    if (tab) return { label: `t${entry.tabId}`, title: `${tab.title || 'Untitled'} — ${tab.url || ''}` };
+    return { label: `t${entry.tabId}`, title: entry.tabTitle || entry.tabUrl || '' };
+  }
+
+  function renderLogs(entries) {
+    const atBottom = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 24;
+    const stick = logsStick || atBottom;
+    logs.replaceChildren();
+    if (!entries || entries.length === 0) {
+      const emptyLine = document.createElement('div');
+      emptyLine.className = 'log-empty';
+      emptyLine.textContent = 'No console logs yet';
+      logs.appendChild(emptyLine);
+      logCount.textContent = '0 / 500';
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    for (const entry of entries) {
+      const kind = entry.type === 'error' || entry.type === 'pageerror' ? 'error' : entry.type === 'warning' ? 'warn' : entry.type === 'info' ? 'info' : 'other';
+      const line = document.createElement('div');
+      line.className = `log-line level-${kind}`;
+      const label = document.createElement('span');
+      const info = logTabLabel(entry);
+      label.className = 'log-tab';
+      label.textContent = info.label;
+      label.title = info.title;
+      const time = document.createElement('span');
+      time.className = 'log-time';
+      const date = new Date(entry.at);
+      time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour12: false });
+      const type = document.createElement('span');
+      type.className = 'log-type';
+      type.textContent = entry.type || 'log';
+      const text = document.createElement('span');
+      text.className = 'log-text';
+      text.textContent = entry.text || '';
+      text.title = entry.text || '';
+      line.append(label, time, type, text);
+      fragment.appendChild(line);
+    }
+    logs.appendChild(fragment);
+    logCount.textContent = `${entries.length} / 500`;
+    if (stick) logs.scrollTop = logs.scrollHeight;
+    logsStick = stick;
+  }
+
+  async function logsLoop() {
+    if (closing) return;
+    try {
+      const value = await getJson('/v1/console?all=1&limit=500');
+      const entries = value.entries || [];
+      const signature = `${entries.length}:${entries[0]?.seq ?? ''}:${entries[entries.length - 1]?.seq ?? ''}`;
+      if (signature !== lastLogSignature) {
+        lastLogSignature = signature;
+        renderLogs(entries);
+      }
+    } catch {
+      /* keep the previous log view */
+    }
+    setTimeout(logsLoop, 1000);
+  }
+
+  function tilePoint(tile, event) {
+    const img = tile.img;
+    if (!img.naturalWidth || !img.naturalHeight) return null;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      tabId: tile.id,
+      x: Math.round(((event.clientX - rect.left) / rect.width) * img.naturalWidth),
+      y: Math.round(((event.clientY - rect.top) / rect.height) * img.naturalHeight),
+    };
   }
 
   let hoverTimer = null;
   let hoverPending = null;
-  screen.addEventListener('mousemove', (event) => {
-    if (!manual || !screen.naturalWidth) return;
-    const rect = screen.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * screen.naturalWidth;
-    const y = ((event.clientY - rect.top) / rect.height) * screen.naturalHeight;
-    hoverPending = { x, y };
+  function hoverPoint(tile, event) {
+    if (!manual) return;
+    const point = tilePoint(tile, event);
+    if (!point) return;
+    hoverPending = point;
     if (hoverTimer) return;
     hoverTimer = setTimeout(async () => {
       hoverTimer = null;
-      const point = hoverPending;
+      const pending = hoverPending;
       hoverPending = null;
-      if (!manual || !point) return;
+      if (!manual || !pending) return;
       try {
-        const result = await json('/v1/hover', point);
-        if (manual && result.cursor) screen.style.cursor = result.cursor;
-      } catch { /* cursor stays default */ }
+        const result = await json('/v1/hover', { ...pending, keepActive: true });
+        if (manual && result.cursor) tile.img.style.cursor = result.cursor;
+      } catch {
+        /* cursor stays default */
+      }
     }, 60);
-  });
-  screen.addEventListener('mouseleave', () => {
-    if (manual) screen.style.cursor = 'default';
-  });
+  }
 
-  screen.addEventListener('click', (event) => {
+  async function clickPoint(tile, event) {
     if (!manual) return;
-    claimControl();
-    screen.focus({ preventScroll: true });
-    if (!screen.naturalWidth) return;
-    const rect = screen.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * screen.naturalWidth;
-    const y = ((event.clientY - rect.top) / rect.height) * screen.naturalHeight;
-    json('/v1/click', { x, y, direct: true, fast: true }).catch((e) => { status.textContent = e.message.slice(0, 120); });
-  });
-  screen.addEventListener('wheel', (event) => {
+    const point = tilePoint(tile, event);
+    if (!point) return;
+    tile.img.focus({ preventScroll: true });
+    if (tile.id !== activeId) await selectTab(tile.id);
+    try {
+      await json('/v1/click', { ...point, direct: true, fast: true });
+    } catch (error) {
+      flash(error.message);
+    }
+  }
+
+  function wheelPoint(tile, event) {
     if (!manual) return;
-    claimControl();
     event.preventDefault();
     const now = Date.now();
     if (now - lastScroll < 120) return;
     lastScroll = now;
-    json('/v1/scroll', { dy: event.deltaY, fast: true }).catch(() => {});
-  }, { passive: false });
+    json('/v1/scroll', { tabId: tile.id, dy: event.deltaY, fast: true, keepActive: true }).catch(() => {});
+  }
 
-  takeControlBtn.onclick = () => {
-    userControl = true;
-    applyControl();
-    screen.focus({ preventScroll: true });
-  };
-  releaseBtn.onclick = () => {
-    userControl = false;
-    applyControl();
-  };
-  $('openBtn').onclick = () => json('/v1/open', {}).then(() => state());
-  $('backBtn').onclick = () => json('/v1/eval', { script: 'history.back()' }).catch(() => {});
-  $('fwdBtn').onclick = () => json('/v1/eval', { script: 'history.forward()' }).catch(() => {});
-  $('reloadBtn').onclick = () => json('/v1/eval', { script: 'location.reload()' }).catch(() => {});
-  $('goBtn').onclick = async () => {
-    try { await json('/v1/navigate', { url: url.value.trim() }); await state(); }
-    catch (e) { status.textContent = e.message.slice(0, 160); }
-  };
-  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('goBtn').click(); });
-  $('popBtn').onclick = () => {
-    // User-initiated only: the AI Browser panel stays in the Sidebar by default.
-    window.open(location.href, '_blank', 'noopener,noreferrer');
-  };
-
-  // Direct typing on the live page. Click the image first: the click is
-  // forwarded to Chrome and focuses the element there, then printable keys and
-  // navigation keys are sent to that same focused element. The URL/type boxes
-  // keep their normal local behavior.
-  const sendKey = (payload) => {
+  function sendKey(payload) {
     keyQueue = keyQueue
-      .then(() => json('/v1/keyboard', payload))
-      .catch((error) => { status.textContent = error.message.slice(0, 160); });
+      .then(() => json('/v1/keyboard', { tabId: activeId, ...payload }))
+      .catch((error) => flash(error.message));
+  }
+
+  controlBtn.onclick = () => {
+    if (!agentActive) {
+      userControl = false;
+    } else {
+      userControl = !userControl;
+    }
+    updateControl();
   };
+
+  url.addEventListener('keydown', async (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const target = url.value.trim();
+    if (!target) return;
+    url.blur();
+    try {
+      if (activeId) await json('/v1/navigate', { url: target, tabId: activeId });
+      else await json('/v1/open', { url: target, newTab: true });
+      flash('loading…');
+      setTimeout(() => refreshTabs().catch(() => {}), 300);
+    } catch (error) {
+      flash(error.message);
+    }
+  });
+
+  logs.addEventListener('scroll', () => {
+    logsStick = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 24;
+  });
+
   document.addEventListener('keydown', (event) => {
     const target = event.target;
     if (target && target.closest && target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
@@ -227,8 +487,7 @@
       }
       return;
     }
-    if (!manual) return;
-    claimControl();
+    if (!manual || !activeId) return;
     const navigationKeys = new Set([
       'Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
       'Home', 'End', 'PageUp', 'PageDown',
@@ -243,6 +502,24 @@
       sendKey({ text: event.key });
     }
   });
+
+  updateControl();
+  renderTabs();
+
+  // /live?url=https://... opens the URL in the real Chrome, not in an iframe.
+  const initialUrl = params.get('url');
+  if (initialUrl) {
+    const clean = `/live${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    history.replaceState(null, '', clean);
+    json('/v1/navigate', { url: initialUrl }).catch(() => json('/v1/open', { url: initialUrl, newTab: true }))
+      .then(() => refreshTabs())
+      .catch((error) => flash(error.message));
+  }
+
+  tabsLoop();
+  stateLoop();
+  logsLoop();
+  shootLoop();
 })();
 </script>
 </body>

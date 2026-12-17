@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '1.1.0' },
+    { name: 'aibrowser', version: '1.2.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -599,7 +599,7 @@ export function createMcpServer(client, config) {
         tasks: z.array(z.record(z.string(), z.any())).optional(),
         url: z.string().optional(),
         name: z.string().optional(),
-        concurrency: z.number().int().min(1).max(4).optional(),
+        concurrency: z.number().int().min(1).max(6).optional(),
         schema: z.record(z.string(), z.any()).optional(),
         llmFallback: z.boolean().optional(),
         rateLimit: z.record(z.string(), z.any()).optional(),
