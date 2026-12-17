@@ -4,7 +4,7 @@ This guide explains how to install Google Chrome Instruments in DeepSeek Harness
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.2.0.
+Version 1.3.1.
 
 ## Requirements
 

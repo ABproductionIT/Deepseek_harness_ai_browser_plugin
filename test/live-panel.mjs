@@ -125,6 +125,25 @@ try {
     return ['#1', '#2', '#3', '#4', '#5', '#6'].every((label) => labels.includes(label));
   }, 10_000, 'logs labelled by tab number');
 
+  // Agent-authored log lines use the same tab-labelled log area.
+  await api('POST', '/v1/log', {
+    tabId: opened[0],
+    message: 'FOUND: example item',
+    level: 'success',
+    data: { count: 3 },
+  });
+  await waitFor(async () => /FOUND: example item/.test((await page.locator('#logs .log-line').last().textContent()) || ''), 10_000, 'agent log line');
+  const agentLine = await page.locator('#logs .log-line').last().textContent();
+  assert.match(agentLine, /#1/);
+  assert.match(agentLine, /agent\/success/);
+  assert.match(agentLine, /"count":3/);
+  const activeAfterLog = (await api('GET', '/v1/tabs')).find((tab) => tab.active)?.id;
+  assert.equal(activeAfterLog, opened[1], 'writing a log does not change the active tab');
+  await waitFor(
+    async () => page.evaluate(() => [...document.querySelectorAll('#grid .tile img')].every((img) => img.naturalWidth > 0)),
+    20_000,
+    'tile screenshots loaded',
+  );
   if (process.env.PANEL_SHOT) await page.screenshot({ path: process.env.PANEL_SHOT });
 
   // Screenshot, console, and tabs polling must not change the active tab.
@@ -152,8 +171,13 @@ try {
   assert.equal(await page.locator('#grid .tile').count(), 6);
 
   // A seventh tab is not shown as a seventh tile; the panel caps the grid at six.
+  const totalBefore = (await api('GET', '/v1/tabs')).length;
   await api('POST', '/v1/open', { url: `http://127.0.0.1:${sitePort}/page-7`, newTab: true });
-  await waitFor(async () => (await page.locator('#status').textContent()).includes('6 of 7 tabs'), 15_000, '6 of 7 status');
+  await waitFor(
+    async () => (await page.locator('#status').textContent()).includes(`6 of ${totalBefore + 1} tabs`),
+    15_000,
+    '6 of N status',
+  );
   assert.equal(await page.locator('#grid .tile').count(), 6);
 
   console.log('LIVE PANEL TEST PASSED');

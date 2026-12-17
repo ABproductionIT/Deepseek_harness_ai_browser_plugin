@@ -27,7 +27,7 @@ The repository root is the installable bundle. The `plugin/` directory contains 
 
 ## Host tools
 
-The Host entry registers 30 tools with the `browser_*` prefix. The tools connect to the local browser service at `http://127.0.0.1:9333` by default.
+The Host entry registers 31 tools with the `browser_*` prefix. The tools connect to the local browser service at `http://127.0.0.1:9333` by default.
 
 The Host entry starts the service when it is necessary. The service starts Chrome when a tool or the panel needs a page.
 
@@ -41,7 +41,8 @@ The client plugin registers a tab with kind `browser`. The tab shows the local l
 - A click on a chat does not open the tab.
 - A request is bound to the current chat session ID.
 - The panel shows up to 6 Chrome tabs as a grid in the top half.
-- The panel shows the last 500 console log lines in the bottom half. Each line has the number of its tab in the grid.
+- The panel shows the last 500 console log lines and agent log lines in the bottom half. Each line has the number of its tab in the grid.
+- `browser_log` writes a line from the agent for a tab, with a level and optional structured data.
 - The address bar is visible in the top bar. Press Enter to load the URL in the selected tab.
 - The panel has Take control and Release control controls. It has no other top-bar buttons.
 - The panel forwards clicks, wheel events, keys, and pointer movement to Chrome.

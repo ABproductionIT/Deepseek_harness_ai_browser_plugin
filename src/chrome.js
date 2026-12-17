@@ -115,6 +115,7 @@ function chromeArgs(config, { noSandbox }) {
     '--ignore-gpu-blocklist',
     '--enable-unsafe-swiftshader',
     '--disable-features=Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions,CalculateNativeWinOcclusion',
+    '--enable-features=CDPScreenshotNewSurface',
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',

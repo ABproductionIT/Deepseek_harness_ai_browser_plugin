@@ -871,6 +871,28 @@ export function apply(ctx, rawConfig = {}) {
   });
 
   register({
+    name: 'browser_log',
+    description:
+      'Write a log line into the AI Browser panel for a tab. Use it to record what the agent found, did not find, ' +
+      'or did. The line appears in the panel log tail with the tab number. Levels: info, success (found), warning ' +
+      '(not found), error, action.',
+    parameters: params(
+      {
+        tabId: { type: 'string', description: 'Tab for this log line; defaults to the active tab.' },
+        message: { type: 'string', description: 'Text to show in the log.' },
+        level: {
+          type: 'string',
+          enum: ['info', 'success', 'warning', 'error', 'action'],
+          description: 'Log level (default info).',
+        },
+        data: { type: 'object', additionalProperties: true, description: 'Optional structured details.' },
+      },
+      ['message'],
+    ),
+    execute: (args, exec) => client('POST', '/v1/log', args, exec),
+  });
+
+  register({
     name: 'browser_wait',
     description: 'Wait for a selector, text, URL fragment, network idle, or a fixed delay.',
     parameters: params({

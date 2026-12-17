@@ -19,20 +19,21 @@
   #controlBtn { font-size:11px; padding:4px 8px; }
   #controlBtn.take { background:var(--accent); border-color:#4c9aff; font-weight:600; }
   #gridWrap { min-height: 0; position: relative; background:#000; overflow:auto; padding:6px; }
-  #grid { display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:6px; align-content:start; }
+  #grid { height:100%; display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:6px; }
   #grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
-  #grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #grid.rows-1 { grid-template-rows: minmax(0, 1fr); }
+  #grid.rows-2 { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  #grid.rows-3 { grid-template-rows: repeat(3, minmax(0, 1fr)); }
   #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; pointer-events:none; }
   #empty[hidden] { display:none; }
-  .tile { display:flex; flex-direction:column; min-width:0; background:#0d1117; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .tile { display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; background:#0d1117; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .tile.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
   .tile-head { display:flex; align-items:center; gap:5px; padding:4px 6px; background:var(--bar); border-bottom:1px solid var(--line); cursor:pointer; font-size:11px; user-select:none; }
   .tile-index { color:var(--muted); font-variant-numeric:tabular-nums; }
   .tile-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tile-url { color:var(--muted); max-width:42%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
-  .tile-screen { position:relative; background:#111; min-height:78px; }
-  .tile-screen img { display:block; width:100%; height:auto; background:#111; cursor:default; outline:none; }
-  .tile-screen.offline { min-height:78px; }
+  .tile-screen { position:relative; flex:1; min-height:0; background:#111; display:flex; align-items:center; justify-content:center; }
+  .tile-screen img { display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#111; cursor:default; outline:none; }
   .tile-screen.offline img { opacity:.18; }
   .placeholder { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:11px; pointer-events:none; }
   .placeholder[hidden] { display:none; }
@@ -48,6 +49,9 @@
   .log-line.level-error .log-tab, .log-line.level-error .log-type { color:var(--danger); }
   .log-line.level-warn .log-type { color:var(--warn); }
   .log-line.level-info .log-type { color:var(--info); }
+  .log-line.level-success .log-tab, .log-line.level-success .log-type { color:#3fb950; }
+  .log-line.level-action .log-type { color:#a371f7; }
+  .log-line.agent { background:rgba(47,129,247,.05); }
   .log-empty { color:var(--muted); padding:6px; }
 </style>
 </head>
@@ -195,11 +199,15 @@
     return tile;
   }
 
-  function updateGridColumns() {
+  function updateGridLayout() {
     const count = visibleTabs.length;
-    grid.classList.toggle('cols-1', count <= 1);
-    grid.classList.toggle('cols-2', count === 2);
-    grid.classList.toggle('cols-3', count >= 3);
+    const columns = count <= 1 ? 1 : 2;
+    const rows = count <= 2 ? 1 : count <= 4 ? 2 : 3;
+    grid.classList.toggle('cols-1', columns === 1);
+    grid.classList.toggle('cols-2', columns === 2);
+    grid.classList.toggle('rows-1', rows === 1);
+    grid.classList.toggle('rows-2', rows === 2);
+    grid.classList.toggle('rows-3', rows === 3);
   }
 
   function renderTabs() {
@@ -221,7 +229,7 @@
       grid.appendChild(tile.root);
     });
     tileList = visibleTabs.map((tab) => tileMap.get(tab.id)).filter(Boolean);
-    updateGridColumns();
+    updateGridLayout();
     updateEmpty();
     updateSelection();
     lastLogSignature = '';
@@ -339,9 +347,16 @@
     }
     const fragment = document.createDocumentFragment();
     for (const entry of entries) {
-      const kind = entry.type === 'error' || entry.type === 'pageerror' ? 'error' : entry.type === 'warning' ? 'warn' : entry.type === 'info' ? 'info' : 'other';
+      const agent = entry.source === 'agent';
+      const level = String(entry.level || entry.type || 'info').toLowerCase();
+      let kind;
+      if (agent) {
+        kind = level === 'success' ? 'success' : level === 'warning' || level === 'warn' ? 'warn' : level === 'error' ? 'error' : level === 'action' ? 'action' : 'info';
+      } else {
+        kind = entry.type === 'error' || entry.type === 'pageerror' ? 'error' : entry.type === 'warning' ? 'warn' : entry.type === 'info' ? 'info' : 'other';
+      }
       const line = document.createElement('div');
-      line.className = `log-line level-${kind}`;
+      line.className = `log-line level-${kind}${agent ? ' agent' : ''}`;
       const label = document.createElement('span');
       const info = logTabLabel(entry);
       label.className = 'log-tab';
@@ -353,11 +368,12 @@
       time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour12: false });
       const type = document.createElement('span');
       type.className = 'log-type';
-      type.textContent = entry.type || 'log';
+      type.textContent = agent ? `agent/${entry.level || 'info'}` : entry.type || 'log';
       const text = document.createElement('span');
       text.className = 'log-text';
-      text.textContent = entry.text || '';
-      text.title = entry.text || '';
+      const details = entry.data !== undefined ? ` ${JSON.stringify(entry.data)}` : '';
+      text.textContent = `${entry.text || ''}${details}`;
+      text.title = text.textContent;
       line.append(label, time, type, text);
       fragment.appendChild(line);
     }

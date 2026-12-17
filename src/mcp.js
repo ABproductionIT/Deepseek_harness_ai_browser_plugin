@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '1.2.0' },
+    { name: 'aibrowser', version: '1.3.1' },
     {
       instructions: config.mcpInstructions,
     },
@@ -547,6 +547,22 @@ export function createMcpServer(client, config) {
       inputSchema: { tabId: z.string().optional(), limit: z.number().int().min(1).max(200).optional() },
     },
     wrap(async (args) => json(await call('GET', '/v1/console', null, { query: args }))),
+  );
+
+  server.registerTool(
+    'browser_log',
+    {
+      title: 'Write a browser log line',
+      description:
+        'Write a log line into the AI Browser panel for a tab. Use it to record found data, missing data, and actions. The panel shows the tab number with each line.',
+      inputSchema: {
+        tabId: z.string().optional().describe('Tab for this log line; defaults to the active tab.'),
+        message: z.string().describe('Text to show in the log.'),
+        level: z.enum(['info', 'success', 'warning', 'error', 'action']).optional().describe('Default info.'),
+        data: z.record(z.string(), z.any()).optional().describe('Optional structured details.'),
+      },
+    },
+    wrap(async (args) => json(await call('POST', '/v1/log', args))),
   );
 
   server.registerTool(

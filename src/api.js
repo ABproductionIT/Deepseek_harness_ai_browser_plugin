@@ -117,7 +117,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '1.2.0',
+          version: '1.3.1',
           pid: process.pid,
           cdpPort: config.cdpPort,
           live: `http://127.0.0.1:${config.port}/live`,
@@ -683,6 +683,20 @@ export function createApiServer(session, config) {
             filter: params.filter,
             includeStatic: truthy(params.includeStatic, true),
             includeBodies: truthy(params.includeBodies, true),
+          }),
+        );
+        return;
+      }
+
+      if (pathname === '/v1/log' && req.method === 'POST') {
+        sendJson(
+          res,
+          200,
+          await session.log({
+            tabId: params.tabId,
+            message: params.message,
+            level: params.level,
+            data: params.data,
           }),
         );
         return;

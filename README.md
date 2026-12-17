@@ -4,7 +4,7 @@ Google Chrome Instruments is a plugin for DeepSeek Harness. It runs a real Googl
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.2.0.
+Version 1.3.1.
 
 ## Features
 
@@ -20,8 +20,9 @@ Version 1.2.0.
 - Captcha support. Detect common captcha widgets. Click the checkbox through the live panel. Report image and slider challenges.
 - Live panel. Use the AI Browser tab in the DSH right sidebar. It shows up to 6 Chrome tabs as a grid, an address bar, and the last 500 console logs with the source tab. Click, scroll, type, and take control of Chrome.
 - No cloud dependency for vision or OCR. No account is required. No domain allow list is required.
-- 30 tools. The tools use the `browser_*` name prefix.
+- 31 tools. The tools use the `browser_*` name prefix.
 - Schema extraction. Return JSON for a schema from CSS selectors, page metadata and JSON-LD, with an optional LLM fallback for missing fields.
+- Agent logs. Write the agent's findings, missing items, and actions into the tab log tail with `browser_log`.
 - Batch runner. Queue tasks, run 1-6 tabs in parallel, limit requests per domain, retry with backoff, checkpoint, resume, collect list→detail pages, save artifacts, export JSON/CSV and send webhooks.
 
 ## Requirements
@@ -67,7 +68,7 @@ The AI Browser tab is the live view of the browser service.
 - The plugin sets the built-in DSH iframe browser to disabled.
 - If the browser panel is closed, the agent can open it again with the next browser tool call.
 - The top half shows up to 6 Chrome tabs as a grid. The active tab is outlined. Use the tab header to select a tab.
-- The bottom half shows the last 500 console messages and page errors from all tabs. Each line starts with #N, which is the number of the tab in the grid row. A closed tab is shown as t<tab-id>.
+- The bottom half shows the last 500 console messages, page errors, and agent log lines from all tabs. Each line starts with #N, which is the number of the tab in the grid row. A closed tab is shown as t<tab-id>.
 - The address bar is always visible. Press Enter to load the URL in the selected tab.
 - The panel does not use Back, Forward, Reload, or Open in new window buttons. Use the address bar and the agent tools instead.
 - The tab sends clicks, wheel events, keys, and pointer movement to Chrome.
@@ -78,6 +79,18 @@ The AI Browser tab is the live view of the browser service.
 - The pane sets a local override for the live view URL. Use this key in the DSH console: `aibrowser.liveUrl`.
 
 The panel uses the current chat session ID. It does not open in a stale sidebar session.
+
+### Agent log lines
+
+Use `browser_log` to add a line for a tab. The panel shows it with the tab number and an `agent/<level>` tag. Levels are `info`, `success` (found), `warning` (not found), `error`, and `action`. An optional `data` object is shown as compact JSON.
+
+```text
+browser_log { tabId: "t3", level: "success", message: "Found the price", data: { price: 1234.5 } }
+browser_log { tabId: "t3", level: "warning", message: "Phone number not found" }
+browser_log { tabId: "t3", level: "action", message: "Opened 3 tabs and waited for results" }
+```
+
+A log line does not change the active tab.
 
 Tile screenshots, pointer-move checks, and wheel events keep the current active tab unchanged. A click on a tab header, or a click in a tab image, selects that tab. This prevents the grid refresh from moving the address bar to another tab.
 
@@ -114,6 +127,7 @@ Tile screenshots, pointer-move checks, and wheel events keep the current active 
 | `browser_eval` | Evaluate JavaScript in the page and return JSON. |
 | `browser_network` | Show requests, responses, status codes, headers, and captured bodies. |
 | `browser_console` | Show console messages and page errors. |
+| `browser_log` | Write an agent log line for a tab into the panel log tail. |
 | `browser_wait` | Wait for a selector, text, URL fragment, network idle state, or a fixed delay. |
 
 ## Schema extraction and batch jobs
@@ -323,7 +337,7 @@ curl -s -X POST http://127.0.0.1:9333/v1/search \
 
 ## MCP
 
-The MCP server uses the same 30 tools and three resources:
+The MCP server uses the same 31 tools and three resources:
 
 - `browser://current/source`
 - `browser://current/text`

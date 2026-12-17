@@ -268,6 +268,7 @@ export class BrowserSession {
       const entry = {
         at: new Date().toISOString(),
         type,
+        source: 'console',
         text: String(text ?? '').slice(0, 4000),
       };
       if (tab.console.length >= 200) tab.console.shift();
@@ -1304,6 +1305,39 @@ export class BrowserSession {
       total: list.length,
       requests,
     };
+  }
+
+  /** Write an agent-authored log line. It is stored with the tab's logs and
+   * appears in the panel log tail, labeled with the tab number. */
+  async log({ tabId, message, level = 'info', data } = {}) {
+    if (message === undefined || message === null || String(message).trim() === '') {
+      throw badRequest('message is required');
+    }
+    const tab = await this.getTab(tabId, { activate: false });
+    const allowed = new Set(['info', 'success', 'warning', 'error', 'action']);
+    let chosen = String(level || 'info').toLowerCase();
+    if (chosen === 'warn') chosen = 'warning';
+    if (!allowed.has(chosen)) chosen = 'info';
+    const entry = {
+      at: new Date().toISOString(),
+      type: chosen,
+      source: 'agent',
+      level: chosen,
+      text: String(message).slice(0, 4000),
+      ...(data !== undefined ? { data } : {}),
+    };
+    if (tab.console.length >= 200) tab.console.shift();
+    tab.console.push(entry);
+    const record = {
+      ...entry,
+      seq: ++this.consoleSeq,
+      tabId: tab.id,
+      tabTitle: tab.title || '',
+      tabUrl: tab.page.url(),
+    };
+    this.consoleLog.push(record);
+    if (this.consoleLog.length > 500) this.consoleLog.shift();
+    return { ok: true, tabId: tab.id, seq: record.seq, entry: record };
   }
 
   async consoleLogs({ tabId, limit = 100, all = false } = {}) {
