@@ -118,7 +118,7 @@ export function createApiServer(session, config) {
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '1.4.0',
+          version: '1.5.0',
           pid: process.pid,
           cdpPort: chrome.cdpPort,
           chromeRunning: chrome.running,
@@ -244,6 +244,19 @@ export function createApiServer(session, config) {
 
       if (pathname === '/v1/tabs' && req.method === 'GET') {
         sendJson(res, 200, await session.tabsList());
+        return;
+      }
+
+      if (pathname === '/v1/closed' && req.method === 'GET') {
+        sendJson(
+          res,
+          200,
+          await session.closedList({
+            limit: num(params.limit, 20),
+            since: num(params.since, 0),
+            by: params.by,
+          }),
+        );
         return;
       }
 
@@ -795,7 +808,11 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/close' && req.method === 'POST') {
-        sendJson(res, 200, await session.closeTab({ tabId: params.tabId }));
+        sendJson(
+          res,
+          200,
+          await session.closeTab({ tabId: params.tabId, reason: fromLivePanel ? 'user' : 'agent' }),
+        );
         return;
       }
 

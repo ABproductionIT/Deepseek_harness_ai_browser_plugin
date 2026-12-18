@@ -34,6 +34,9 @@
   .tile-profile[hidden] { display:none; }
   .tile-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tile-url { color:var(--muted); max-width:42%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+  .tile-close { flex:0 0 auto; width:17px; height:17px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--muted); font:14px/17px system-ui, sans-serif; cursor:pointer; }
+  .tile-close:hover { color:var(--text); background:rgba(248,81,73,.18); }
+  .tile-close[hidden] { display:none; }
   .tile-screen { position:relative; flex:1; min-height:0; background:#111; display:flex; align-items:center; justify-content:center; }
   .tile-screen img { display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#111; cursor:default; outline:none; }
   .tile-screen.offline img { opacity:.18; }
@@ -135,6 +138,7 @@
     controlBtn.textContent = userControl ? 'Release control' : 'Take control';
     controlBtn.classList.toggle('take', !userControl);
     controlBtn.title = userControl ? 'Stop manual control' : 'Click, scroll and type directly in Chrome';
+    for (const tile of tileMap.values()) tile.close.hidden = !manual;
   }
 
   function countText() {
@@ -170,19 +174,25 @@
     root.className = 'tile';
     root.dataset.tabId = id;
     root.innerHTML =
-      '<div class="tile-head"><span class="tile-index"></span><span class="tile-profile"></span><span class="tile-title"></span><span class="tile-url"></span></div>' +
+      '<div class="tile-head"><span class="tile-index"></span><span class="tile-profile"></span><span class="tile-title"></span><span class="tile-url"></span><button class="tile-close" type="button" hidden aria-label="Close tab" title="Close tab">×</button></div>' +
       '<div class="tile-screen"><img alt="" draggable="false" tabindex="0" /><div class="placeholder">…</div></div>';
     const head = root.querySelector('.tile-head');
     const index = root.querySelector('.tile-index');
     const profile = root.querySelector('.tile-profile');
     const title = root.querySelector('.tile-title');
     const tabUrl = root.querySelector('.tile-url');
+    const close = root.querySelector('.tile-close');
     const screen = root.querySelector('.tile-screen');
     const img = root.querySelector('img');
     const placeholder = root.querySelector('.placeholder');
-    const tile = { id, root, head, index, profile, title, tabUrl, screen, img, placeholder };
+    const tile = { id, root, head, index, profile, title, tabUrl, close, screen, img, placeholder };
     head.addEventListener('click', () => {
       selectTab(id).catch(() => {});
+    });
+    close.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closePanelTab(id).catch(() => {});
     });
     img.addEventListener('load', () => {
       placeholder.hidden = true;
@@ -231,6 +241,7 @@
       tile.profile.hidden = !tab.profile || tab.profile === 'default';
       tile.title.textContent = tab.title || 'Untitled';
       tile.tabUrl.textContent = tab.url || '';
+      tile.close.hidden = !manual;
       grid.appendChild(tile.root);
     });
     tileList = visibleTabs.map((tab) => tileMap.get(tab.id)).filter(Boolean);
@@ -259,6 +270,17 @@
     }
     activeId = id;
     updateSelection();
+  }
+
+  async function closePanelTab(id) {
+    if (!manual) return;
+    try {
+      await json('/v1/close', { tabId: id });
+      flash('tab closed');
+    } catch (error) {
+      flash(error.message);
+    }
+    await refreshTabs().catch(() => {});
   }
 
   async function capture(tile) {

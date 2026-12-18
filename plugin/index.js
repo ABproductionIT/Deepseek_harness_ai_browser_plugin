@@ -813,17 +813,26 @@ export function apply(ctx, rawConfig = {}) {
 
   register({
     name: 'browser_tabs',
-    description: 'List all open tabs with ids, URLs, titles, profiles and the active one.',
+    description:
+      'List all open tabs with ids, URLs, titles, profiles and the active one. ' +
+      'Also return recent tab closures and manual closures by the user.',
     parameters: params({}),
-    execute: async (_args, exec) => ({
-      tabs: await client('GET', '/v1/tabs', {}, exec),
-      chrome: await client('GET', '/v1/health', {}, exec),
-    }),
+    execute: async (_args, exec) => {
+      const [tabs, chrome, closed, manualClosed] = await Promise.all([
+        client('GET', '/v1/tabs', {}, exec),
+        client('GET', '/v1/health', {}, exec),
+        client('GET', '/v1/closed', { limit: 10 }, exec),
+        client('GET', '/v1/closed', { limit: 10, by: 'user' }, exec),
+      ]);
+      return { tabs, chrome, closed, manualClosed };
+    },
   });
 
   register({
     name: 'browser_close',
-    description: 'Close one Chrome tab (defaults to the active tab). Does NOT close the AI Browser panel; use browser_shutdown when the user asks to close the browser.',
+    description:
+      'Close one Chrome tab (defaults to the active tab) and record it as an agent action. ' +
+      'Does NOT close the AI Browser panel; use browser_shutdown when the user asks to close the browser.',
     parameters: params({ tabId: { type: 'string' } }),
     execute: (args, exec) => client('POST', '/v1/close', args, exec),
   });

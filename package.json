@@ -1,6 +1,6 @@
 {
   "name": "@aibrowser/dsh-browser",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "description": "Google Chrome Instruments for DeepSeek Harness: a real Chrome browser with scraping, crawl, schema extraction, batch jobs, local object and scene detection, OCR, profiles, captcha support, and a live right-sidebar browser panel.",
   "bin": {

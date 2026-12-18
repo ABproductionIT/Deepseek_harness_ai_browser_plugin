@@ -792,7 +792,7 @@ export class BatchManager {
       for (const key of ['page', 'detail']) {
         const tabId = tabs[key];
         if (!tabId) continue;
-        await this.session.closeTab({ tabId }).catch(() => {});
+        await this.session.closeTab({ tabId, reason: 'batch' }).catch(() => {});
         tabs[key] = null;
       }
     }
@@ -957,7 +957,7 @@ export class BatchManager {
     await this.#ensureBrowser(profile);
     const profileKey = `${slot}Profile`;
     if (tabs[slot] && tabs[profileKey] !== profile) {
-      await this.session.closeTab({ tabId: tabs[slot] }).catch(() => {});
+      await this.session.closeTab({ tabId: tabs[slot], reason: 'batch' }).catch(() => {});
       tabs[slot] = null;
     }
     if (tabs[slot]) {

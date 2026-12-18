@@ -4,7 +4,7 @@ Google Chrome Instruments is a plugin for DeepSeek Harness. It runs a real Googl
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.4.0.
+Version 1.5.0.
 
 ## Features
 
@@ -75,9 +75,12 @@ The AI Browser tab is the live view of the browser service.
 - The panel does not use Back, Forward, Reload, or Open in new window buttons. Use the address bar and the agent tools instead.
 - The tab sends clicks, wheel events, keys, and pointer movement to Chrome.
 - If the agent is active, the panel shows **Take control**. Select it to control Chrome yourself.
+- During manual control, each tab header shows a close button. Use it to close a tab.
+- The agent can read recent tab closures with `browser_tabs`. Each closure includes `closedBy` (`user`, `agent`, `batch`, `session`, or `browser`). A manual close has `closedBy: "user"`.
+- If the agent tries to use a tab that the user closed, it receives an error that states the tab was closed by the user.
 - The Chrome window is hidden by default. Set `headless: false` in the plugin configuration to show it.
 - The command **`browser_shutdown`** closes the AI Browser tab and all Chrome profiles.
-- The command **`browser_close`** closes one Chrome tab. It does not close the panel.
+- The command **`browser_close`** closes one Chrome tab and records an agent closure. It does not close the panel.
 - The pane sets a local override for the live view URL. Use this key in the DSH console: `aibrowser.liveUrl`.
 
 The panel uses the current chat session ID. It does not open in a stale sidebar session.
@@ -123,8 +126,8 @@ Tile screenshots, pointer-move checks, and wheel events keep the current active 
 | `browser_press` | Send a key, for example Enter, Tab, Escape, or Control+L. |
 | `browser_scroll` | Scroll with the mouse wheel. |
 | `browser_screenshot` | Capture a page, a full page, or an element. Add numbered labels if requested. |
-| `browser_tabs` | List tabs and show the Chrome state. |
-| `browser_close` | Close one Chrome tab. The AI Browser panel stays open. |
+| `browser_tabs` | List tabs, show the Chrome state, and report recent closures, including manual user closures. |
+| `browser_close` | Close one Chrome tab as an agent action. The AI Browser panel stays open. |
 | `browser_shutdown` | Close the AI Browser tab, close all Chrome profiles, and stop the browser service. |
 | `browser_eval` | Evaluate JavaScript in the page and return JSON. |
 | `browser_network` | Show requests, responses, status codes, headers, and captured bodies. |
@@ -308,7 +311,8 @@ The service listens on localhost by default. Each response is JSON unless the re
 | POST | `/v1/navigate` | `{url, tabId?, waitUntil?}`. |
 | GET | `/v1/tabs` | List tabs. Each tab includes `profile`. |
 | POST | `/v1/select` | `{tabId}`. |
-| POST | `/v1/close` | `{tabId?}`. |
+| POST | `/v1/close` | `{tabId?}`. A request from the live panel is recorded as `user`; other callers are recorded as `agent`. |
+| GET | `/v1/closed` | `limit?`, `since?`, `by?`. Return recent tab closures; use `by=user` for manual closures. |
 | POST | `/v1/shutdown` | Close Chrome. The browser service stays running. |
 | POST | `/v1/panel/close` | Close the AI Browser tab and Chrome after a delay. |
 

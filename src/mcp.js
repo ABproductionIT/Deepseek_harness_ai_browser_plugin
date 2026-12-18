@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '1.4.0' },
+    { name: 'aibrowser', version: '1.5.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -482,17 +482,29 @@ export function createMcpServer(client, config) {
     'browser_tabs',
     {
       title: 'List tabs',
-      description: 'List all open tabs with ids, URLs, titles, profiles and which one is active.',
+      description:
+        'List all open tabs with ids, URLs, titles, profiles and which one is active. ' +
+        'Also return recent tab closures and manual closures by the user.',
       inputSchema: {},
     },
-    wrap(async () => json({ tabs: await call('GET', '/v1/tabs'), chrome: await call('GET', '/v1/health') })),
+    wrap(async () => {
+      const [tabs, chrome, closed, manualClosed] = await Promise.all([
+        call('GET', '/v1/tabs'),
+        call('GET', '/v1/health'),
+        call('GET', '/v1/closed', null, { query: { limit: 10 } }),
+        call('GET', '/v1/closed', null, { query: { limit: 10, by: 'user' } }),
+      ]);
+      return json({ tabs, chrome, closed, manualClosed });
+    }),
   );
 
   server.registerTool(
     'browser_close',
     {
       title: 'Close tab',
-      description: 'Close one tab (defaults to the active tab). Chrome itself keeps running for the next session.',
+      description:
+        'Close one tab (defaults to the active tab) as an agent action. Chrome itself keeps running for the next session. ' +
+        'The closure is recorded and reported by browser_tabs.',
       inputSchema: { tabId: z.string().optional() },
     },
     wrap(async (args) => json(await call('POST', '/v1/close', args))),

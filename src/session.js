@@ -104,6 +104,9 @@ export class BrowserSession {
     /** Global console tail shared by all tabs (labels include the tab id). */
     this.consoleLog = [];
     this.consoleSeq = 0;
+    /** Recent tab closures, including manual closures from the live panel. */
+    this.closedTabs = [];
+    this.closedSeq = 0;
   }
 
   /** Mark a browser request made by the agent (not by the live panel). */
@@ -190,6 +193,7 @@ export class BrowserSession {
       id,
       page,
       profile,
+      context: page.context(),
       createdAt: new Date().toISOString(),
       url: page.url(),
       title: '',
@@ -362,6 +366,14 @@ export class BrowserSession {
     });
 
     page.on('close', () => {
+      if (this.tabs.get(tab.id) !== tab) return;
+      let browserConnected = false;
+      try {
+        browserConnected = Boolean(tab.context?.browser()?.isConnected());
+      } catch {
+        /* the browser may be gone */
+      }
+      this.#recordTabClose(tab, tab.closeReason || (browserConnected ? 'user' : 'browser'));
       this.tabs.delete(tab.id);
       if (this.activeTabId === tab.id) {
         this.activeTabId = [...this.tabs.keys()][0] ?? null;
@@ -402,6 +414,13 @@ export class BrowserSession {
     let id = tabId || this.activeTabId;
     let tab = id ? this.tabs.get(id) : null;
     if (!tab) {
+      const closed = tabId ? this.#closedEntry(tabId) : null;
+      if (closed) {
+        throw new HttpError(
+          410,
+          `tab ${closed.tabId} was closed by ${this.#closedByText(closed.closedBy)} at ${closed.at}`,
+        );
+      }
       await this.ensure();
       id = tabId || this.activeTabId;
       tab = id ? this.tabs.get(id) : null;
@@ -1413,13 +1432,17 @@ export class BrowserSession {
     return { added: cookies.length };
   }
 
-  async closeTab({ tabId } = {}) {
+  async closeTab({ tabId, reason = 'agent' } = {}) {
     const tab = await this.getTab(tabId);
     const id = tab.id;
+    tab.closeReason = reason;
     await tab.page.close().catch(() => {});
-    this.tabs.delete(id);
-    if (this.activeTabId === id) this.activeTabId = [...this.tabs.keys()][0] ?? null;
-    return { closed: id, remaining: this.tabs.size };
+    if (this.tabs.get(id) === tab) {
+      this.#recordTabClose(tab, reason);
+      this.tabs.delete(id);
+      if (this.activeTabId === id) this.activeTabId = [...this.tabs.keys()][0] ?? null;
+    }
+    return { closed: id, remaining: this.tabs.size, closedBy: reason };
   }
 
   async selectTab({ tabId } = {}) {
@@ -1769,11 +1792,69 @@ export class BrowserSession {
     this.contexts = new WeakMap();
   }
 
+  #closedEntry(tabId) {
+    for (let index = this.closedTabs.length - 1; index >= 0; index -= 1) {
+      if (this.closedTabs[index].tabId === tabId) return this.closedTabs[index];
+    }
+    return null;
+  }
+
+  #closedByText(closedBy) {
+    if (closedBy === 'user') return 'the user (manual close)';
+    if (closedBy === 'agent') return 'the agent';
+    if (closedBy === 'batch') return 'a batch job';
+    if (closedBy === 'session') return 'a session restore';
+    if (closedBy === 'browser') return 'browser shutdown';
+    return 'the browser';
+  }
+
+  #recordTabClose(tab, closedBy) {
+    let url = tab.url || '';
+    try {
+      url = tab.page.url() || url;
+    } catch {
+      /* the page is already closed */
+    }
+    const record = {
+      seq: ++this.closedSeq,
+      tabId: tab.id,
+      url,
+      title: tab.title || '',
+      profile: tab.profile ?? null,
+      at: new Date().toISOString(),
+      closedBy,
+    };
+    this.closedTabs.push(record);
+    if (this.closedTabs.length > 100) this.closedTabs.shift();
+    return record;
+  }
+
+  #markTabsClosing(closedBy) {
+    for (const tab of this.tabs.values()) {
+      if (!tab.closeReason) tab.closeReason = closedBy;
+    }
+  }
+
+  /** Recent tab closures for the agent. `by=user` returns manual closures only. */
+  async closedList({ limit = 20, since = 0, by } = {}) {
+    const cap = Math.max(1, Math.min(Number(limit) || 20, 100));
+    const sinceSeq = Number(since) || 0;
+    let entries = this.closedTabs;
+    if (sinceSeq > 0) entries = entries.filter((entry) => entry.seq > sinceSeq);
+    if (by) entries = entries.filter((entry) => entry.closedBy === String(by));
+    return {
+      total: this.closedTabs.length,
+      lastSeq: this.closedSeq,
+      entries: entries.slice(-cap),
+    };
+  }
+
   #allControllers() {
     return new Set([this.chrome, ...this.controllers.values()].filter(Boolean));
   }
 
   async #quitAllControllers() {
+    this.#markTabsClosing('browser');
     for (const controller of this.#allControllers()) {
       await controller.quit().catch(() => {});
     }
@@ -1942,7 +2023,7 @@ export class BrowserSession {
       }
       if (replace) {
         for (const id of oldIds) {
-          if (!restored.includes(id)) await this.closeTab({ tabId: id }).catch(() => {});
+          if (!restored.includes(id)) await this.closeTab({ tabId: id, reason: 'session' }).catch(() => {});
         }
       }
       const activeId = restored[Math.min(data.activeIndex ?? 0, restored.length - 1)];

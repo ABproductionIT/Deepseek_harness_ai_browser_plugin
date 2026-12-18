@@ -132,6 +132,7 @@ export function loadConfig(overrides = {}) {
       'browser_scrape saves a full page bundle (HTML, DOM, Markdown, parse, frames, shadow DOM, images, network bodies, cookies, screenshot); ' +
       'browser_crawl follows same-domain links with depth/page limits. ' +
       'browser_log writes an agent log line for a tab into the panel log tail; ' +
+      'browser_tabs reports open tabs plus recent closures; a tab closed manually in the panel has closedBy=user, and browser_close records closedBy=agent. ' +
       'browser_extract extracts schema-shaped JSON via DOM, meta, JSON-LD and an optional LLM fallback. ' +
       'browser_batch runs queued jobs with 1-6 parallel tabs, per-domain rate limits, retries, checkpoints/resume, list-detail scenarios, artifacts, JSON/CSV export and webhooks. ' +
       'Each batch task may set profile, and browser_open accepts profile, so up to six different browser profiles can work at the same time; one profile is one browser session (for example one Django login). ' +

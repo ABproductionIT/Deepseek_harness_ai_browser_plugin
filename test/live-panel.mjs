@@ -180,6 +180,51 @@ try {
   );
   assert.equal(await page.locator('#grid .tile').count(), 6);
 
+  // Manual control: the user can close a tab, and the agent can see the reason.
+  await api('GET', '/v1/tabs');
+  await waitFor(async () => await page.locator('#controlBtn').isVisible(), 10_000, 'Take control button');
+  assert.equal(
+    await page.locator('#grid .tile-close:not([hidden])').count(),
+    0,
+    'close buttons stay hidden while the agent controls Chrome',
+  );
+  await page.locator('#controlBtn').click();
+  await waitFor(
+    async () => (await page.locator('#grid .tile-close:not([hidden])').count()) === 6,
+    5_000,
+    'manual close buttons',
+  );
+  const userTile = page.locator('#grid .tile').first();
+  const userTabId = await userTile.getAttribute('data-tab-id');
+  assert.ok(userTabId, 'manual close target has a tab id');
+  await userTile.locator('.tile-close').click();
+  await waitFor(
+    async () => !(await api('GET', '/v1/tabs')).some((tab) => tab.id === userTabId),
+    10_000,
+    'manual tab close',
+  );
+  const afterUserClose = await api('GET', '/v1/closed?limit=10');
+  const userClose = afterUserClose.entries.find((entry) => entry.tabId === userTabId);
+  assert.equal(userClose?.closedBy, 'user', 'manual close is reported as a user action');
+  const closedLookup = await fetch(`${base}/v1/eval`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tabId: userTabId, script: '1' }),
+  });
+  assert.equal(closedLookup.status, 410);
+  assert.match(await closedLookup.text(), /closed by the user/i);
+
+  // The agent can close a tab after its work, and the reason is recorded separately.
+  const remaining = await api('GET', '/v1/tabs');
+  assert.ok(remaining.length > 0);
+  const agentClose = await api('POST', '/v1/close', { tabId: remaining[0].id });
+  assert.equal(agentClose.closedBy, 'agent');
+  const afterAgentClose = await api('GET', '/v1/closed?limit=10');
+  assert.equal(
+    afterAgentClose.entries.find((entry) => entry.tabId === remaining[0].id)?.closedBy,
+    'agent',
+  );
+
   console.log('LIVE PANEL TEST PASSED');
 } finally {
   if (browser) await browser.close().catch(() => {});

@@ -348,7 +348,14 @@ try {
     'six workers running at creation',
   );
   const wideStopped = await api('POST', `/v1/jobs/${wideJob.id}/stop`, { timeoutMs: 10_000 });
-  assert.equal(wideStopped.status, 'stopped');
+  assert.equal(
+    wideStopped.status,
+    'stopped',
+    JSON.stringify({
+      lastError: wideStopped.lastError,
+      tasks: wideStopped.tasks?.map((task) => ({ id: task.id, status: task.status, error: task.error })),
+    }),
+  );
   const widePending = await waitFor(
     async () => {
       const status = await api('GET', `/v1/jobs/${wideJob.id}?tasks=1`);

@@ -47,6 +47,8 @@ The client plugin registers a tab with kind `browser`. The tab shows the local l
 - `browser_log` writes a line from the agent for a tab, with a level and optional structured data.
 - The address bar is visible in the top bar. Press Enter to load the URL in the selected tab.
 - The panel has Take control and Release control controls. It has no other top-bar buttons.
+- During manual control, each tab header has a close button. The user can close a tab directly.
+- `browser_tabs` reports recent closures with `closedBy`. Manual closures have `closedBy: "user"`; agent closures have `closedBy: "agent"`.
 - The panel forwards clicks, wheel events, keys, and pointer movement to Chrome.
 
 The live view uses `http://127.0.0.1:9333/live` by default. To use another service, set `aibrowser.liveUrl` in the DSH console.
