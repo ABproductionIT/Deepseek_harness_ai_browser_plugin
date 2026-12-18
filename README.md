@@ -4,7 +4,7 @@ Google Chrome Instruments is a plugin for DeepSeek Harness. It runs a real Googl
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.3.1.
+Version 1.4.0.
 
 ## Features
 
@@ -16,6 +16,7 @@ Version 1.3.1.
 - Local OCR. Use the bundled English, Russian, and Armenian language data.
 - Image tools. List images, download images, and capture screenshots of pages or elements.
 - Profiles. Create, import, use, and remove Chrome user-data directories.
+- Multi-profile tabs. Different tabs can use different Chrome profiles at the same time. Each profile has its own cookies and sessions. A batch job can run up to 6 tabs, one for each profile.
 - Attach mode. Connect to another running Chrome through a CDP endpoint.
 - Captcha support. Detect common captcha widgets. Click the checkbox through the live panel. Report image and slider challenges.
 - Live panel. Use the AI Browser tab in the DSH right sidebar. It shows up to 6 Chrome tabs as a grid, an address bar, and the last 500 console logs with the source tab. Click, scroll, type, and take control of Chrome.
@@ -68,13 +69,14 @@ The AI Browser tab is the live view of the browser service.
 - The plugin sets the built-in DSH iframe browser to disabled.
 - If the browser panel is closed, the agent can open it again with the next browser tool call.
 - The top half shows up to 6 Chrome tabs as a grid. The active tab is outlined. Use the tab header to select a tab.
+- Each tab header shows `@<profile>` when the tab uses a named profile. A tab without this label uses the default profile.
 - The bottom half shows the last 500 console messages, page errors, and agent log lines from all tabs. Each line starts with #N, which is the number of the tab in the grid row. A closed tab is shown as t<tab-id>.
 - The address bar is always visible. Press Enter to load the URL in the selected tab.
 - The panel does not use Back, Forward, Reload, or Open in new window buttons. Use the address bar and the agent tools instead.
 - The tab sends clicks, wheel events, keys, and pointer movement to Chrome.
 - If the agent is active, the panel shows **Take control**. Select it to control Chrome yourself.
 - The Chrome window is hidden by default. Set `headless: false` in the plugin configuration to show it.
-- The command **`browser_shutdown`** closes the AI Browser tab and Chrome.
+- The command **`browser_shutdown`** closes the AI Browser tab and all Chrome profiles.
 - The command **`browser_close`** closes one Chrome tab. It does not close the panel.
 - The pane sets a local override for the live view URL. Use this key in the DSH console: `aibrowser.liveUrl`.
 
@@ -98,7 +100,7 @@ Tile screenshots, pointer-move checks, and wheel events keep the current active 
 
 | Tool | Function |
 |---|---|
-| `browser_open` | Start Chrome or connect to it. Open a URL in a new tab. |
+| `browser_open` | Start Chrome or connect to it. Open a URL in a new tab. Use `profile` to select a profile. |
 | `browser_navigate` | Load a URL in the current tab. Wait for the page to load. |
 | `browser_search` | Search Google, Bing, or DuckDuckGo through the browser interface. Return structured results. |
 | `browser_captcha` | Read the captcha status. Click the checkbox. Wait for a captcha to disappear. |
@@ -107,8 +109,8 @@ Tile screenshots, pointer-move checks, and wheel events keep the current active 
 | `browser_extract` | Extract JSON for a schema via DOM, metadata, JSON-LD and optional LLM fallback. |
 | `browser_batch` | Run and manage queued batch jobs with checkpoints, resume, artifacts and export. |
 | `browser_attach` | Attach to, detach from, or check a Chrome CDP endpoint. |
-| `browser_profiles` | List, create, use, import, or remove Chrome profiles. |
-| `browser_sessions` | Save, list, restore, or delete a set of browser tabs. |
+| `browser_profiles` | List, create, use, import, or remove Chrome profiles. Select the default profile with `use`; more profiles can run at the same time. |
+| `browser_sessions` | Save, list, restore, or delete a set of browser tabs. The saved tab records include their profiles. |
 | `browser_ocr` | Run local Tesseract OCR on a screenshot, an element, or an image file. |
 | `browser_vision` | Run local object detection and scene detection. Optionally add OCR. Use `action` to enable, disable, or check the models. |
 | `browser_snapshot` | List visible interactive elements with stable references and page text. |
@@ -123,7 +125,7 @@ Tile screenshots, pointer-move checks, and wheel events keep the current active 
 | `browser_screenshot` | Capture a page, a full page, or an element. Add numbered labels if requested. |
 | `browser_tabs` | List tabs and show the Chrome state. |
 | `browser_close` | Close one Chrome tab. The AI Browser panel stays open. |
-| `browser_shutdown` | Close the AI Browser tab, close Chrome, and stop the browser service. |
+| `browser_shutdown` | Close the AI Browser tab, close all Chrome profiles, and stop the browser service. |
 | `browser_eval` | Evaluate JavaScript in the page and return JSON. |
 | `browser_network` | Show requests, responses, status codes, headers, and captured bodies. |
 | `browser_console` | Show console messages and page errors. |
@@ -159,7 +161,7 @@ BROWSERD_LLM_API_KEY=...
 
 ### Batch jobs
 
-`browser_batch` runs jobs in the browser service. A job contains tasks (URLs), a concurrency limit (1-6, default 3), a per-domain rate limit, and retry settings.
+`browser_batch` runs jobs in the browser service. A job contains tasks (URLs), a concurrency limit (1-6, default 3), a per-domain rate limit, and retry settings. A task can set `profile`; a job-level `profile` is the default. These profiles isolate the browser sessions of the tasks.
 
 ```json
 {
@@ -174,7 +176,7 @@ BROWSERD_LLM_API_KEY=...
 }
 ```
 
-Use `action: "status"` with `id` to read progress. Use `action: "stop"` then `action: "resume"` to continue. Completed tasks are not repeated. Use `action: "export"` with `format: "json"` or `"csv"`. Jobs are saved under `<data-dir>/jobs/<job-id>/`:
+Use `action: "status"` with `id` to read progress. Use `action: "stop"` then `action: "resume"` to continue. Completed tasks are not repeated, and each task keeps its profile. Use `action: "export"` with `format: "json"` or `"csv"`. Jobs are saved under `<data-dir>/jobs/<job-id>/`:
 
 - `job.json` — job state and task checkpoints.
 - `progress.jsonl` — one event per line (job/task/candidate/attempt).
@@ -240,9 +242,44 @@ The vision models load when the first vision request runs. They unload after 60 
 ### Use a saved Chrome profile
 
 1. Call `browser_profiles` with `action: "list"` to see the profiles.
-2. Call `browser_profiles` with `action: "use"` and the profile name.
-3. Call `browser_open` to start Chrome with the selected profile.
-4. Call `browser_profiles` with `action: "import"` to copy an existing user-data directory.
+2. Call `browser_profiles` with `action: "create"` and a name to add a profile.
+3. Call `browser_profiles` with `action: "use"` to select the default profile for new tabs. Existing tabs keep their profiles.
+4. Call `browser_open` to start Chrome with the selected profile. Use `profile` to select a profile for one tab.
+5. Call `browser_profiles` with `action: "import"` to copy an existing user-data directory.
+
+### Multi-profile tabs
+
+One Chrome profile has one cookie jar. All tabs in one profile share the same cookies and sessions. For example, six tabs in one profile are six pages for the same Django user.
+
+To work as different users at the same time, use different profiles:
+
+1. Create the profiles. For example, call `browser_profiles` with `action: "create"` for `user1` through `user6`.
+2. Open one tab for each profile:
+
+```text
+browser_open { url: "https://example.com/", profile: "user1", newTab: true }
+browser_open { url: "https://example.com/", profile: "user2", newTab: true }
+```
+
+3. Use the tab IDs for the browser tools. Each tab keeps the cookies of its own profile.
+
+A batch job can use different profiles in parallel. Set `profile` on each task, or set one default profile at the job level:
+
+```json
+{
+  "action": "create",
+  "concurrency": 6,
+  "tasks": [
+    { "url": "https://example.com/", "profile": "user1" },
+    { "url": "https://example.com/", "profile": "user2" },
+    { "url": "https://example.com/", "profile": "user3" }
+  ]
+}
+```
+
+The batch runner supports up to 6 parallel tabs. Six tasks with six different profiles can run at the same time. A task keeps its profile after stop and resume. If a task has no profile, it uses the job profile, or the current default profile at job creation. The tab list and the batch task results include the profile.
+
+Each named profile runs as a separate Chrome process with its own persistent user-data directory. A profile can have multiple tabs, and all those tabs share the sessions of that profile.
 
 ### Connect to a running Chrome
 
@@ -267,9 +304,9 @@ The service listens on localhost by default. Each response is JSON unless the re
 |---|---|---|
 | GET | `/healthz` | Service status, version, CDP port, and live URL. |
 | GET | `/v1/health` | Chrome state, tab count, and file paths. |
-| POST | `/v1/open` | `{url?, newTab?}`. |
+| POST | `/v1/open` | `{url?, newTab?, profile?}`. |
 | POST | `/v1/navigate` | `{url, tabId?, waitUntil?}`. |
-| GET | `/v1/tabs` | List tabs. |
+| GET | `/v1/tabs` | List tabs. Each tab includes `profile`. |
 | POST | `/v1/select` | `{tabId}`. |
 | POST | `/v1/close` | `{tabId?}`. |
 | POST | `/v1/shutdown` | Close Chrome. The browser service stays running. |
@@ -296,7 +333,7 @@ The service listens on localhost by default. Each response is JSON unless the re
 | GET | `/v1/network` | `limit?`, `filter?`, `includeStatic?`, `includeBodies?`. |
 | GET | `/v1/console` | `limit?`. |
 | GET | `/v1/cookies` | `tabId?`, `urls?`. |
-| POST | `/v1/cookies` | `{cookies:[...]}`. |
+| POST | `/v1/cookies` | `{cookies:[...], tabId?, profile?}`. |
 
 ### Action endpoints
 

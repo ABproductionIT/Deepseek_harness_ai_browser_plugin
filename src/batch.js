@@ -25,6 +25,7 @@ export const JOB_STATUSES = [
   'interrupted',
 ];
 
+const MAX_WORKERS = 6;
 const RETRYABLE_HTTP = new Set([408, 425, 429, 500, 502, 503, 504]);
 const BROWSER_ERROR = /browser has been closed|target page, context or browser has been closed|target closed|browser has disconnected|connect ECONNREFUSED|ECONNREFUSED|WebSocket|CDP|protocol error/i;
 const BLOCK_TEXT =
@@ -159,7 +160,8 @@ function normalizeSpec(raw = {}) {
   const scenario = normalizeScenario(raw.scenario);
   const spec = {
     name: String(raw.name ?? raw.title ?? '').slice(0, 200),
-    concurrency: clamp(raw.concurrency, 1, 6, 3),
+    profile: raw.profile ? String(raw.profile).trim() : null,
+    concurrency: clamp(raw.concurrency, 1, MAX_WORKERS, 3),
     rateLimit: normalizeRateLimit(raw.rateLimit),
     maxAttempts: clamp(raw.maxAttempts ?? raw.retries, 1, 20, 3),
     backoff: {
@@ -236,6 +238,7 @@ function normalizeSpec(raw = {}) {
     task.id = String(task.id ?? `${String(index).padStart(4, '0')}-${task.url.slice(0, 40)}`).slice(0, 150);
     task.schema = task.schema ?? task.extract?.schema;
     task.llmFallback = task.llmFallback ?? task.extract?.llmFallback;
+    task.profile = String(task.profile ?? spec.profile ?? '').trim() || null;
     return task;
   });
   const seenIds = new Set();
@@ -268,6 +271,7 @@ function buildJob(spec) {
       meta: task.meta,
       schema: task.schema,
       llmFallback: task.llmFallback,
+      profile: task.profile,
       status: 'pending',
       attempts: 0,
       startedAt: null,
@@ -326,7 +330,11 @@ export class BatchManager {
   async create(rawSpec) {
     await this.ready;
     const spec = normalizeSpec(rawSpec);
+    // Snapshot each task's profile so a later default-profile switch or resume
+    // never moves existing work to another browser profile.
+    spec.profile = this.session.profiles.resolve(spec.profile, { create: true }).name;
     for (const task of spec.tasks) {
+      task.profile = this.session.profiles.resolve(task.profile ?? spec.profile, { create: true }).name;
       if (!task.schema && spec.capture.schema) task.schema = spec.capture.schema;
     }
     const job = buildJob(spec);
@@ -381,7 +389,7 @@ export class BatchManager {
     job.finishedAt = null;
     job.lastError = null;
     job.resumes += 1;
-    if (overrides.concurrency !== undefined) job.spec.concurrency = clamp(overrides.concurrency, 1, 4, job.spec.concurrency);
+    if (overrides.concurrency !== undefined) job.spec.concurrency = clamp(overrides.concurrency, 1, MAX_WORKERS, job.spec.concurrency);
     await this.#saveJob(job);
     await this.#progress(job, 'job.resumed', { resumes: job.resumes });
     this.#start(job);
@@ -415,6 +423,7 @@ export class BatchManager {
       lastError: job.lastError,
       spec: {
         name: job.spec.name,
+        profile: job.spec.profile,
         concurrency: job.spec.concurrency,
         maxAttempts: job.spec.maxAttempts,
         rateLimit: job.spec.rateLimit,
@@ -432,6 +441,7 @@ export class BatchManager {
       snapshot.tasks = job.tasks.map((task) => ({
         id: task.id,
         url: task.url,
+        profile: task.profile,
         status: task.status,
         attempts: task.attempts,
         httpStatus: task.httpStatus,
@@ -460,6 +470,7 @@ export class BatchManager {
       const header = [
         'taskId',
         'url',
+        'profile',
         'finalUrl',
         'status',
         'httpStatus',
@@ -477,6 +488,7 @@ export class BatchManager {
           [
             task.id,
             task.url,
+            task.profile,
             task.finalUrl,
             task.status,
             task.httpStatus,
@@ -649,6 +661,7 @@ export class BatchManager {
     const record = {
       taskId: task.id,
       url: task.url,
+      profile: task.profile,
       finalUrl: task.finalUrl,
       status: task.status,
       httpStatus: task.httpStatus,
@@ -700,12 +713,19 @@ export class BatchManager {
     if (job.spec.watchdog) {
       watchdog = setInterval(() => {
         if (!this.#active(job, runId)) return;
-        this.session.chrome
-          .cdpInfo()
-          .then((info) => {
-            if (!info && this.#active(job, runId)) return this.#restartBrowser();
-          })
-          .catch(() => {});
+        const runningProfiles = new Set(
+          job.tasks.filter((task) => task.status === 'running').map((task) => task.profile).filter(Boolean),
+        );
+        if (runningProfiles.size === 0) return;
+        (async () => {
+          for (const profile of runningProfiles) {
+            const status = await this.session.profileStatus(profile).catch(() => null);
+            if (status && !status.running && this.#active(job, runId)) {
+              await this.#restartBrowser(profile);
+              return;
+            }
+          }
+        })().catch(() => {});
       }, job.spec.watchdogMs);
       watchdog.unref?.();
     }
@@ -890,7 +910,7 @@ export class BatchManager {
     return Math.min(backoff.maxMs, Math.round(base + jitter));
   }
 
-  async #restartBrowser() {
+  async #restartBrowser(profile) {
     if (this.restarting) return this.restarting;
     this.restarting = (async () => {
       await this.#progressSafe('browser.restart', {});
@@ -902,7 +922,7 @@ export class BatchManager {
       await sleep(300);
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          await this.session.ensure();
+          await this.session.ensure(profile, { createTab: false });
           return;
         } catch {
           await sleep(1000 * (attempt + 1));
@@ -924,16 +944,22 @@ export class BatchManager {
     }
   }
 
-  async #ensureBrowser() {
+  async #ensureBrowser(profile) {
     try {
-      await this.session.ensure();
+      await this.session.ensure(profile, { createTab: false });
     } catch (error) {
-      await this.#restartBrowser();
+      await this.#restartBrowser(profile);
     }
   }
 
   async #tabFor(job, task, tabs, slot) {
-    await this.#ensureBrowser();
+    const profile = task.profile ?? job.spec.profile;
+    await this.#ensureBrowser(profile);
+    const profileKey = `${slot}Profile`;
+    if (tabs[slot] && tabs[profileKey] !== profile) {
+      await this.session.closeTab({ tabId: tabs[slot] }).catch(() => {});
+      tabs[slot] = null;
+    }
     if (tabs[slot]) {
       try {
         await this.session.getTab(tabs[slot]);
@@ -942,8 +968,9 @@ export class BatchManager {
         tabs[slot] = null;
       }
     }
-    const opened = await this.session.open({ newTab: true });
+    const opened = await this.session.open({ newTab: true, profile });
     tabs[slot] = opened.tab.id;
+    tabs[profileKey] = profile;
     return tabs[slot];
   }
 

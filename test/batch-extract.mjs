@@ -325,6 +325,63 @@ try {
   assert.ok(alreadyDone.length >= 1);
   console.log('stop/resume OK');
 
+  // 4b. six parallel tabs are honored on creation and resume
+  const wideJob = await api('POST', '/v1/jobs', {
+    name: 'six-workers',
+    urls: Array.from(
+      { length: 12 },
+      (_, index) => `http://127.0.0.1:${sitePort}/slow?ms=3000&task=${index}`,
+    ),
+    concurrency: 6,
+    waitMs: 50,
+    rateLimit: { defaultRps: 100 },
+    artifacts: { enabled: false },
+    maxAttempts: 1,
+  });
+  assert.equal(wideJob.spec.concurrency, 6);
+  await waitFor(
+    async () => {
+      const status = await api('GET', `/v1/jobs/${wideJob.id}?tasks=1`);
+      return status.tasks.filter((task) => task.status === 'running').length === 6;
+    },
+    20_000,
+    'six workers running at creation',
+  );
+  const wideStopped = await api('POST', `/v1/jobs/${wideJob.id}/stop`, { timeoutMs: 10_000 });
+  assert.equal(wideStopped.status, 'stopped');
+  const widePending = await waitFor(
+    async () => {
+      const status = await api('GET', `/v1/jobs/${wideJob.id}?tasks=1`);
+      if (!['stopped', 'completed'].includes(status.status)) return null;
+      const pending = status.tasks.filter((task) => task.status === 'pending').length;
+      return pending >= 6 ? status : null;
+    },
+    15_000,
+    'pending tasks after stop',
+  );
+  assert.ok(widePending);
+  const wideResumed = await api('POST', `/v1/jobs/${wideJob.id}/resume`, { concurrency: 6 });
+  assert.equal(wideResumed.spec.concurrency, 6);
+  await waitFor(
+    async () => {
+      const status = await api('GET', `/v1/jobs/${wideJob.id}?tasks=1`);
+      return status.tasks.filter((task) => task.status === 'running').length === 6;
+    },
+    20_000,
+    'six workers running after resume',
+  );
+  const wideDone = await waitFor(
+    async () => {
+      const status = await api('GET', `/v1/jobs/${wideJob.id}?tasks=1`);
+      return ['completed', 'failed'].includes(status.status) ? status : null;
+    },
+    90_000,
+    'six-worker completion',
+  );
+  assert.equal(wideDone.status, 'completed');
+  assert.equal(wideDone.counts.completed, 12);
+  console.log('six workers/resume OK');
+
   // 5. 429 with Retry-After is retried
   const rateJob = await api('POST', '/v1/jobs', {
     name: 'rate-limited',

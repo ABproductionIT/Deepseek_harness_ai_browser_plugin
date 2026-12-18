@@ -42,6 +42,17 @@ function tailFile(file, lines = 25) {
   }
 }
 
+/** Read the port Chrome chose for `--remote-debugging-port=0`. */
+function readDevToolsPort(profileDir) {
+  try {
+    const first = fs.readFileSync(path.join(profileDir, 'DevToolsActivePort'), 'utf8').split(/\r?\n/, 1)[0];
+    const port = Number.parseInt(first, 10);
+    return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 /** True when a CDP endpoint answers /json/version. */
 export function probeCdp(port, host = '127.0.0.1', timeoutMs = 800) {
   return new Promise((resolve) => {
@@ -128,8 +139,9 @@ function chromeArgs(config, { noSandbox }) {
     '--metrics-recording-only',
     '--no-service-autorun',
     '--noerrdialogs',
-    'about:blank',
   ];
+  if (config.noStartupWindow) args.push('--no-startup-window');
+  else args.push('about:blank');
   if (headless) args.unshift('--headless=new');
   if (noSandbox) args.push('--no-sandbox');
   return args;
@@ -189,7 +201,9 @@ export class ChromeController {
     this.attached = false;
     this.cdpUrl = null;
     this.cdpHost = String(config.cdpHost ?? '127.0.0.1');
-    this.cdpPort = Number(config.cdpPort);
+    /** Named profiles use port 0 so each Chrome process chooses its own CDP port. */
+    this.dynamicPort = Number(config.cdpPort) === 0;
+    this.cdpPort = this.dynamicPort ? 0 : Number(config.cdpPort);
     this.childPid = null;
   }
 
@@ -198,6 +212,11 @@ export class ChromeController {
   }
 
   async cdpInfo() {
+    if (this.dynamicPort && !this.cdpPort) {
+      const port = readDevToolsPort(this.config.profileDir);
+      if (!port) return null;
+      this.cdpPort = port;
+    }
     const info = await probeCdp(this.cdpPort, this.cdpHost);
     if (info) this.version = info.Browser ?? null;
     return info;
@@ -289,6 +308,8 @@ export class ChromeController {
     await this.disconnect();
     this.attached = false;
     this.cdpUrl = null;
+    this.cdpHost = String(this.config.cdpHost ?? '127.0.0.1');
+    this.cdpPort = this.dynamicPort ? 0 : Number(this.config.cdpPort);
     this.childPid = null;
   }
 
@@ -325,6 +346,10 @@ export class ChromeController {
     fs.mkdirSync(this.config.profileDir, { recursive: true });
     fs.mkdirSync(this.config.dataDir, { recursive: true });
     this.#cleanStaleLocks();
+    if (this.dynamicPort) {
+      this.cdpPort = 0;
+      fs.rmSync(path.join(this.config.profileDir, 'DevToolsActivePort'), { force: true });
+    }
 
     const attempts = [];
     if (this.noSandbox) attempts.push({ noSandbox: true, label: 'no-sandbox' });
@@ -435,6 +460,8 @@ export class ChromeController {
     await this.disconnect();
     this.attached = false;
     this.cdpUrl = null;
+    this.cdpHost = String(this.config.cdpHost ?? '127.0.0.1');
+    this.cdpPort = this.dynamicPort ? 0 : Number(this.config.cdpPort);
     this.childPid = null;
   }
 }

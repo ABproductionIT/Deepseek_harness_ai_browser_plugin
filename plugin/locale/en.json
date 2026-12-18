@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Google Chrome Instruments",
-    "description": "A real Google Chrome for DeepSeek Harness. It can scrape pages, crawl sites, extract structured data, run batch jobs, detect objects and scenes locally, run OCR, manage profiles, help with captchas, and show up to six live Chrome tabs as a grid in the right sidebar with a console and agent log tail."
+    "description": "A real Google Chrome for DeepSeek Harness. It can scrape pages, crawl sites, extract structured data, run batch jobs, detect objects and scenes locally, run OCR, manage profiles, help with captchas, and show up to six live Chrome tabs from different profiles as a grid in the right sidebar with a console and agent log tail."
   }
 }

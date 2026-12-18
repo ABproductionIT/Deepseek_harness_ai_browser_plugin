@@ -285,6 +285,7 @@ export function apply(ctx, rawConfig = {}) {
     parameters: params({
       url: { type: 'string', description: 'Optional page to open.' },
       newTab: { type: 'boolean', description: 'Always create a new tab.' },
+      profile: { type: 'string', description: 'Chrome profile for the tab; defaults to the current profile.' },
     }),
     execute: (args, exec) => client('POST', '/v1/open', args, exec),
   });
@@ -450,7 +451,8 @@ export function apply(ctx, rawConfig = {}) {
       'Run and manage background browser jobs. action=create queues tasks (concurrency 1-6, default 3; per-domain ' +
       'rate limit; retries with backoff; checkpoints and resume). Supports schema extraction and a list→detail ' +
       'scenario (pagination, candidate filters, all matches). Artifacts, progress JSONL, results JSONL, and export ' +
-      '(JSON/CSV) are saved under the service jobs directory. Actions: create, status, list, stop, resume, export, delete.',
+      '(JSON/CSV) are saved under the service jobs directory. Actions: create, status, list, stop, resume, export, delete. ' +
+      'Set profile on the job or on each task to isolate browser sessions; tasks can run in different profiles concurrently.',
     parameters: params({
       action: {
         type: 'string',
@@ -462,11 +464,12 @@ export function apply(ctx, rawConfig = {}) {
       tasks: {
         type: 'array',
         items: { type: 'object', additionalProperties: true },
-        description: 'Task list, each {url, id?, meta?, schema?, llmFallback?}.',
+        description: 'Task list, each {url, id?, meta?, schema?, llmFallback?, profile?}.',
       },
       urls: { type: 'array', items: { type: 'string' }, description: 'Shortcut for a URL task list.' },
       url: { type: 'string', description: 'Single task URL.' },
       name: { type: 'string' },
+      profile: { type: 'string', description: 'Default Chrome profile for tasks that do not set one.' },
       concurrency: { type: 'integer', description: 'Parallel tabs, 1-6 (default 3).' },
       schema: { type: 'object', additionalProperties: true, description: 'Extraction schema applied to each task.' },
       llmFallback: { type: 'boolean', description: 'Allow LLM fallback for missing fields.' },
@@ -551,7 +554,8 @@ export function apply(ctx, rawConfig = {}) {
     name: 'browser_profiles',
     description:
       'Generic Chrome user-data-dir management: list, current, create, use, import, remove. ' +
-      'Profiles hold cookies/localStorage/logins but are not tied to any account or provider.',
+      'Profiles hold cookies/localStorage/logins but are not tied to any account or provider. ' +
+      'Multiple profiles can run at the same time; tabs and batch tasks can select a profile.',
     parameters: params({
       action: { type: 'string', enum: ['list', 'current', 'create', 'use', 'import', 'remove'], description: 'Default list.' },
       name: { type: 'string' },
@@ -563,7 +567,7 @@ export function apply(ctx, rawConfig = {}) {
 
   register({
     name: 'browser_sessions',
-    description: 'Save, list, restore or delete sets of open tabs. Cookies/logins live in the profile.',
+    description: 'Save, list, restore or delete sets of open tabs. Cookies/logins live in the profile; saved tabs include their profiles.',
     parameters: params({
       action: { type: 'string', enum: ['save', 'list', 'restore', 'delete'], description: 'Default list.' },
       name: { type: 'string' },
@@ -809,7 +813,7 @@ export function apply(ctx, rawConfig = {}) {
 
   register({
     name: 'browser_tabs',
-    description: 'List all open tabs with ids, URLs, titles and the active one.',
+    description: 'List all open tabs with ids, URLs, titles, profiles and the active one.',
     parameters: params({}),
     execute: async (_args, exec) => ({
       tabs: await client('GET', '/v1/tabs', {}, exec),
@@ -827,7 +831,7 @@ export function apply(ctx, rawConfig = {}) {
   register({
     name: 'browser_shutdown',
     description:
-      'Close the whole AI Browser: closes the AI Browser tab in the DSH right Sidebar and shuts down Chrome. ' +
+      'Close the whole AI Browser: closes the AI Browser tab in the DSH right Sidebar and shuts down all Chrome profiles. ' +
       'Use this when the user says to close the browser (for example "закрой браузер"), not browser_close.',
     parameters: params({}),
     execute: (args, exec) => client('POST', '/v1/panel/close', args, exec),

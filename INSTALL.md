@@ -4,7 +4,7 @@ This guide explains how to install Google Chrome Instruments in DeepSeek Harness
 
 This document is written in Simplified Technical English (ASD-STE100 style).
 
-Version 1.3.1.
+Version 1.4.0.
 
 ## Requirements
 
@@ -104,6 +104,23 @@ curl -s -X POST http://127.0.0.1:9333/v1/shutdown
 
 If the panel is closed, the next browser tool call opens it again for the current chat.
 
+## Keep browser sessions across plugin updates
+
+DSH replaces the plugin package directory when it updates a bundle. The default `dataDir` is inside that package. Cookies, Django sessions, and named profiles can be lost when the package is replaced.
+
+Set `dataDir` to a stable directory outside the plugin package in the DSH profile patch:
+
+```yaml
+- id: aibrowser-chrome
+  config:
+    endpoint: http://127.0.0.1:9333
+    autoStart: true
+    headless: true
+    dataDir: /home/USER/.dsh/aibrowser-data
+```
+
+The default Chrome profile is then `<dataDir>/chrome-profile`. Named profiles are under `<dataDir>/profiles/<name>/`.
+
 ## Configuration
 
 The bundle sets the default endpoint and Chrome mode. To change a value, add an override with the same entry ID to the DSH profile patch.
@@ -150,7 +167,8 @@ dsh --profile web --dump-config | grep -n -A8 aibrowser
 | `scrapes/` | Page packages. |
 | `.browserd/browserd.log` | Browser service log. |
 | `.browserd/chrome.log` | Chrome log. |
-| `.browserd/chrome-profile/` | Chrome user data, cookies, and sessions. |
+| `.browserd/chrome-profile/` | Default Chrome user data, cookies, and sessions. |
+| `.browserd/profiles/<name>/` | Named profile user data. A named profile can run at the same time as the default profile or another named profile. |
 
 ## Uninstall
 

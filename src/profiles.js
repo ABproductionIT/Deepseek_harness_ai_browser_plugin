@@ -145,6 +145,25 @@ export class ProfileManager {
     return { name: this.active, path: this.dirFor(this.active), default: this.active === 'default' };
   }
 
+  /**
+   * Resolve a profile name for a browser operation. An omitted name means the
+   * current profile. The name "default" is the original default profile, not
+   * an alias for the current selection.
+   * @param {string|null|undefined} name
+   * @param {{create?: boolean}} [options]
+   */
+  resolve(name, { create = false } = {}) {
+    if (name === undefined || name === null || name === '') return this.current();
+    const requested = String(name);
+    if (requested === 'default') {
+      return { name: 'default', path: this.defaultDir, default: true };
+    }
+    const valid = this.validateName(requested);
+    const dir = this.dirFor(valid);
+    if (create) fs.mkdirSync(dir, { recursive: true });
+    return { name: valid, path: dir, default: false };
+  }
+
   list() {
     const entries = [];
     const push = (name, dir) => {

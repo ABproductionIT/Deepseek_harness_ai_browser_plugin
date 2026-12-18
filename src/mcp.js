@@ -18,7 +18,7 @@ const MAX_SOURCE_CHARS = 400_000;
  */
 export function createMcpServer(client, config) {
   const server = new McpServer(
-    { name: 'aibrowser', version: '1.3.1' },
+    { name: 'aibrowser', version: '1.4.0' },
     {
       instructions: config.mcpInstructions,
     },
@@ -43,10 +43,11 @@ export function createMcpServer(client, config) {
       inputSchema: {
         url: z.string().optional().describe('Page to open. Omit for a blank tab.'),
         newTab: z.boolean().optional().describe('Always create a new tab instead of reusing the active one.'),
+        profile: z.string().optional().describe('Chrome profile for the tab; defaults to the current profile.'),
       },
     },
-    wrap(async ({ url, newTab }) => {
-      const result = await call('POST', '/v1/open', { url, newTab });
+    wrap(async ({ url, newTab, profile }) => {
+      const result = await call('POST', '/v1/open', { url, newTab, profile });
       return json(result);
     }),
   );
@@ -218,7 +219,8 @@ export function createMcpServer(client, config) {
       title: 'Chrome profiles',
       description:
         'Generic Chrome user-data-dir management: list, current, create, use, import (from a local Chrome profile), remove. ' +
-        'Profiles hold cookies/localStorage/logins but are not tied to any account or provider.',
+        'Profiles hold cookies/localStorage/logins but are not tied to any account or provider. ' +
+        'Multiple profiles can run at the same time; use profile on browser_open or on a batch task.',
       inputSchema: {
         action: z.enum(['list', 'current', 'create', 'use', 'import', 'remove']).optional().describe('Default list.'),
         name: z.string().optional().describe('Profile name (not for default; [A-Za-z0-9._-], max 64).'),
@@ -234,7 +236,7 @@ export function createMcpServer(client, config) {
     {
       title: 'Tab sessions',
       description:
-        'Save, list, restore or delete sets of open tabs. Cookies and logins are in the profile; this stores the tab URLs.',
+        'Save, list, restore or delete sets of open tabs. Cookies and logins are in the profile; this stores the tab URLs and their profiles.',
       inputSchema: {
         action: z.enum(['save', 'list', 'restore', 'delete']).optional().describe('Default list.'),
         name: z.string().optional().describe('Session name ([A-Za-z0-9._-], max 64).'),
@@ -480,7 +482,7 @@ export function createMcpServer(client, config) {
     'browser_tabs',
     {
       title: 'List tabs',
-      description: 'List all open tabs with ids, URLs, titles and which one is active.',
+      description: 'List all open tabs with ids, URLs, titles, profiles and which one is active.',
       inputSchema: {},
     },
     wrap(async () => json({ tabs: await call('GET', '/v1/tabs'), chrome: await call('GET', '/v1/health') })),
@@ -606,15 +608,20 @@ export function createMcpServer(client, config) {
     {
       title: 'Batch jobs',
       description:
-        'Create and manage background browser jobs: parallel tabs, per-domain rate limits, retries, checkpoints, resume, schema extraction, list→detail scenarios, artifacts, JSON/CSV export and webhooks.',
+        'Create and manage background browser jobs: parallel tabs, per-domain rate limits, retries, checkpoints, resume, schema extraction, list→detail scenarios, artifacts, JSON/CSV export and webhooks. ' +
+        'Set profile on the job or on each task to isolate browser sessions; tasks can run in different profiles concurrently.',
       inputSchema: {
         action: z.enum(['create', 'status', 'list', 'stop', 'resume', 'export', 'delete']).optional(),
         id: z.string().optional(),
         format: z.enum(['json', 'csv']).optional(),
         urls: z.array(z.string()).optional(),
-        tasks: z.array(z.record(z.string(), z.any())).optional(),
+        tasks: z
+          .array(z.record(z.string(), z.any()))
+          .optional()
+          .describe('Task list; each task may include {url, id?, meta?, schema?, llmFallback?, profile?}.'),
         url: z.string().optional(),
         name: z.string().optional(),
+        profile: z.string().optional().describe('Default Chrome profile for tasks that do not set one.'),
         concurrency: z.number().int().min(1).max(6).optional(),
         schema: z.record(z.string(), z.any()).optional(),
         llmFallback: z.boolean().optional(),

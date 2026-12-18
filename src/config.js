@@ -134,6 +134,7 @@ export function loadConfig(overrides = {}) {
       'browser_log writes an agent log line for a tab into the panel log tail; ' +
       'browser_extract extracts schema-shaped JSON via DOM, meta, JSON-LD and an optional LLM fallback. ' +
       'browser_batch runs queued jobs with 1-6 parallel tabs, per-domain rate limits, retries, checkpoints/resume, list-detail scenarios, artifacts, JSON/CSV export and webhooks. ' +
+      'Each batch task may set profile, and browser_open accepts profile, so up to six different browser profiles can work at the same time; one profile is one browser session (for example one Django login). ' +
       'browser_vision runs local YOLOS object detection + Places365 scene recognition (no cloud); models are bundled, load lazily on first use and auto-unload after idle (action=enable/disable/status available). ' +
       'When the user says to close the browser, call browser_shutdown: it closes the AI Browser tab in the DSH panel and shuts Chrome down. ' +
       'browser_close only closes one Chrome tab and leaves the panel open. ' +

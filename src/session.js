@@ -78,7 +78,10 @@ export class BrowserSession {
   constructor(config) {
     this.config = config;
     this.profiles = new ProfileManager(config);
-    this.chrome = new ChromeController(config);
+    /** @type {Map<string, ChromeController>} */
+    this.controllers = new Map();
+    this.chrome = null;
+    this.chrome = this.#controllerForProfile(this.profiles.current().name);
     this.ocrService = new OcrService(config);
     this.visionService = new VisionService(config);
     this.tabSessionsDir = path.join(config.dataDir, 'tab-sessions');
@@ -119,24 +122,56 @@ export class BrowserSession {
     return this.chrome.context;
   }
 
-  async ensure() {
-    if (!this.chrome.browser?.isConnected() || !this.chrome.context) {
-      await this.chrome.ensure();
+  /** Get (and lazily create) the Chrome controller for one profile. */
+  #controllerForProfile(profileName) {
+    const resolved = this.profiles.resolve(profileName, { create: true });
+    if (this.chrome?.attached) {
+      const active = this.profiles.current();
+      if (resolved.name !== active.name) {
+        throw badRequest(`browser is attached; profile "${resolved.name}" is not available`);
+      }
+      return this.chrome;
     }
-    const context = this.chrome.context;
+    let controller = this.controllers.get(resolved.name);
+    if (!controller) {
+      const config = { ...this.config, profileDir: resolved.path };
+      // Each named profile is its own Chrome process. Chrome chooses a free CDP
+      // port and records it in DevToolsActivePort inside that profile. Do not
+      // add a blank startup tab to named profiles; a worker opens only its tabs.
+      if (resolved.name !== 'default') {
+        config.cdpPort = 0;
+        config.noStartupWindow = true;
+      }
+      controller = new ChromeController(config);
+      this.controllers.set(resolved.name, controller);
+    }
+    return controller;
+  }
+
+  /**
+   * Ensure one profile's Chrome is running and adopt its pages. Without a
+   * profile name, use the selected default profile.
+   */
+  async ensure(profileName, { createTab = true } = {}) {
+    const resolved = this.profiles.resolve(profileName, { create: true });
+    const controller = this.#controllerForProfile(resolved.name);
+    if (!controller.browser?.isConnected() || !controller.context) {
+      await controller.ensure();
+    }
+    const context = controller.context;
     if (!context) throw new Error('Chrome context is unavailable');
     if (!this.contexts.has(context)) {
-      this.contexts.set(context, true);
+      this.contexts.set(context, resolved.name);
       context.on('page', (page) => {
-        const tab = this.#adopt(page);
+        const tab = this.#adopt(page, resolved.name);
         // Clicking target=_blank in the live panel should show the new page.
         this.activeTabId = tab.id;
       });
     }
-    for (const page of context.pages()) this.#adopt(page);
-    if (this.tabs.size === 0) {
+    for (const page of context.pages()) this.#adopt(page, resolved.name);
+    if (createTab && this.tabs.size === 0) {
       const page = await context.newPage();
-      this.#adopt(page);
+      this.#adopt(page, resolved.name);
     }
     if (!this.activeTabId || !this.tabs.has(this.activeTabId)) {
       this.activeTabId = [...this.tabs.keys()][0] ?? null;
@@ -144,12 +179,17 @@ export class BrowserSession {
     return context;
   }
 
-  #adopt(page) {
-    if (this.pageTabs.has(page)) return this.pageTabs.get(page);
+  #adopt(page, profile = null) {
+    const existing = this.pageTabs.get(page);
+    if (existing) {
+      if (profile && !existing.profile) existing.profile = profile;
+      return existing;
+    }
     const id = `t${++this.counter}`;
     const tab = {
       id,
       page,
+      profile,
       createdAt: new Date().toISOString(),
       url: page.url(),
       title: '',
@@ -346,6 +386,7 @@ export class BrowserSession {
     return {
       id: tab.id,
       url: tab.page.url(),
+      profile: tab.profile ?? null,
       title,
       active: tab.id === this.activeTabId,
       status: tab.status,
@@ -358,9 +399,13 @@ export class BrowserSession {
   }
 
   async getTab(tabId, { activate = true } = {}) {
-    await this.ensure();
-    const id = tabId || this.activeTabId;
-    const tab = id ? this.tabs.get(id) : null;
+    let id = tabId || this.activeTabId;
+    let tab = id ? this.tabs.get(id) : null;
+    if (!tab) {
+      await this.ensure();
+      id = tabId || this.activeTabId;
+      tab = id ? this.tabs.get(id) : null;
+    }
     if (!tab) throw notFound(`unknown tab: ${tabId ?? '(none)'}`);
     if (tab.page.isClosed()) {
       this.tabs.delete(tab.id);
@@ -371,7 +416,6 @@ export class BrowserSession {
   }
 
   async tabsList() {
-    await this.ensure();
     const tabs = [];
     for (const tab of this.tabs.values()) {
       if (!tab.page.isClosed()) tabs.push(await this.#tabInfo(tab));
@@ -379,12 +423,16 @@ export class BrowserSession {
     return tabs;
   }
 
-  async open({ url, newTab = false } = {}) {
-    const context = await this.ensure();
+  async open({ url, newTab = false, profile } = {}) {
+    const resolved = this.profiles.resolve(profile, { create: true });
+    const context = await this.ensure(resolved.name, { createTab: !newTab });
+    const controller = this.#controllerForProfile(resolved.name);
+    const activeTab = this.activeTabId ? this.tabs.get(this.activeTabId) : null;
+    const sameProfile = activeTab && activeTab.profile === resolved.name;
     let tab;
-    if (newTab || this.tabs.size === 0) {
+    if (newTab || !activeTab || !sameProfile) {
       const page = await context.newPage();
-      tab = this.#adopt(page);
+      tab = this.#adopt(page, resolved.name);
     } else {
       tab = await this.getTab();
     }
@@ -393,7 +441,7 @@ export class BrowserSession {
     else await this.#settle(tab);
     return {
       tab: await this.#tabInfo(tab),
-      chrome: await this.chrome.status(),
+      chrome: await controller.status(),
       liveUrl: `http://127.0.0.1:${this.config.port}/live`,
     };
   }
@@ -1352,14 +1400,16 @@ export class BrowserSession {
 
   async cookies({ tabId, urls } = {}) {
     const tab = await this.getTab(tabId);
-    const list = await this.chrome.context.cookies(urls ? [].concat(urls) : [tab.page.url()]);
-    return { tabId: tab.id, cookies: list };
+    const list = await tab.page.context().cookies(urls ? [].concat(urls) : [tab.page.url()]);
+    return { tabId: tab.id, profile: tab.profile, cookies: list };
   }
 
-  async setCookies({ cookies } = {}) {
+  async setCookies({ cookies, tabId, profile } = {}) {
     if (!Array.isArray(cookies) || cookies.length === 0) throw badRequest('cookies array is required');
-    await this.ensure();
-    await this.chrome.context.addCookies(cookies);
+    const context = tabId
+      ? (await this.getTab(tabId)).page.context()
+      : await this.ensure(profile);
+    await context.addCookies(cookies);
     return { added: cookies.length };
   }
 
@@ -1719,6 +1769,23 @@ export class BrowserSession {
     this.contexts = new WeakMap();
   }
 
+  #allControllers() {
+    return new Set([this.chrome, ...this.controllers.values()].filter(Boolean));
+  }
+
+  async #quitAllControllers() {
+    for (const controller of this.#allControllers()) {
+      await controller.quit().catch(() => {});
+    }
+  }
+
+  /** Status for one profile without launching Chrome. */
+  async profileStatus(profileName) {
+    const resolved = this.profiles.resolve(profileName, { create: false });
+    const controller = this.controllers.get(resolved.name);
+    return controller ? controller.status() : null;
+  }
+
   #sessionName(name) {
     const value = safeFilename(String(name ?? ''), '');
     if (!value || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) {
@@ -1745,7 +1812,7 @@ export class BrowserSession {
     const target = cdpUrl || (port ? `http://${host}:${port}` : '');
     if (!target) throw badRequest('cdpUrl or port is required to attach');
     if (this.chrome.attached) await this.chrome.detach();
-    else await this.chrome.quit();
+    else await this.#quitAllControllers();
     this.#resetTabs();
     await this.chrome.attach(target);
     await this.ensure();
@@ -1776,17 +1843,29 @@ export class BrowserSession {
     }
     if (chosen === 'use') {
       const valid = name === 'default' ? 'default' : this.profiles.validateName(name);
-      await this.chrome.quit();
-      this.#resetTabs();
+      if (this.chrome.attached) {
+        await this.chrome.detach();
+        this.#resetTabs();
+      }
       const current = this.profiles.use(valid);
+      this.chrome = this.#controllerForProfile(current.name);
       return {
         current,
         chrome: await this.chrome.status(),
-        next: 'call browser_open to launch Chrome with this profile',
+        next: 'call browser_open to open a tab with this profile; existing tabs keep their profiles',
       };
     }
     if (chosen === 'remove') {
+      const valid = name === 'default' ? 'default' : this.profiles.validateName(name);
+      const controller = this.controllers.get(valid);
+      if (controller) {
+        const status = await controller.status().catch(() => null);
+        if (status?.running || status?.connected) {
+          throw new Error(`cannot remove a running profile: ${valid}`);
+        }
+      }
       const removed = await this.profiles.remove(name);
+      if (controller) this.controllers.delete(valid);
       return { removed, current: this.profiles.current() };
     }
     throw badRequest(`unsupported profile action: ${action} (use list, current, create, use, import, remove)`);
@@ -1806,7 +1885,7 @@ export class BrowserSession {
         profile: this.profiles.current(),
         mode: this.chrome.attached ? 'attached' : 'managed',
         activeIndex: Math.max(0, tabs.findIndex((tab) => tab.active)),
-        tabs: tabs.map((tab) => ({ url: tab.url, title: tab.title })),
+        tabs: tabs.map((tab) => ({ url: tab.url, title: tab.title, profile: tab.profile })),
       };
       await fs.writeFile(file, JSON.stringify(payload, null, 2));
       return { saved: payload, path: file };
@@ -1846,12 +1925,16 @@ export class BrowserSession {
       const sessionName = this.#sessionName(name);
       const file = path.join(this.tabSessionsDir, `${sessionName}.json`);
       const data = JSON.parse(await fs.readFile(file, 'utf8'));
-      await this.ensure();
+      const fallbackProfile = data.profile?.name;
       const oldIds = [...this.tabs.keys()];
       const restored = [];
       for (const tab of data.tabs ?? []) {
         try {
-          const opened = await this.open({ url: tab.url, newTab: true });
+          const opened = await this.open({
+            url: tab.url,
+            newTab: true,
+            profile: tab.profile ?? fallbackProfile,
+          });
           restored.push(opened.tab.id);
         } catch (error) {
           restored.push({ url: tab.url, error: String(error?.message ?? error) });
@@ -2072,7 +2155,7 @@ export class BrowserSession {
       headers: tab.headers,
       capturedAt: new Date().toISOString(),
       mode: this.chrome.attached ? 'attached' : 'managed',
-      profile: this.profiles.current(),
+      profile: this.profiles.resolve(tab.profile, { create: false }),
       directory: outDir,
       files,
       counts: {
@@ -2443,13 +2526,12 @@ export class BrowserSession {
 
   async shutdown() {
     await this.ocrService.terminate().catch(() => {});
-    await this.chrome.quit();
-    this.tabs.clear();
-    this.activeTabId = null;
+    await this.#quitAllControllers();
+    this.#resetTabs();
   }
 
   async close() {
-    // Detach without closing Chrome: the persistent profile is the point.
+    // Detach without closing Chrome: the persistent profiles are the point.
     this.tabs.clear();
     this.activeTabId = null;
   }

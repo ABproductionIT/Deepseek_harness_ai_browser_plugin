@@ -30,6 +30,8 @@
   .tile.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
   .tile-head { display:flex; align-items:center; gap:5px; padding:4px 6px; background:var(--bar); border-bottom:1px solid var(--line); cursor:pointer; font-size:11px; user-select:none; }
   .tile-index { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .tile-profile { flex:0 0 auto; max-width:26%; color:var(--accent); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tile-profile[hidden] { display:none; }
   .tile-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tile-url { color:var(--muted); max-width:42%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
   .tile-screen { position:relative; flex:1; min-height:0; background:#111; display:flex; align-items:center; justify-content:center; }
@@ -168,16 +170,17 @@
     root.className = 'tile';
     root.dataset.tabId = id;
     root.innerHTML =
-      '<div class="tile-head"><span class="tile-index"></span><span class="tile-title"></span><span class="tile-url"></span></div>' +
+      '<div class="tile-head"><span class="tile-index"></span><span class="tile-profile"></span><span class="tile-title"></span><span class="tile-url"></span></div>' +
       '<div class="tile-screen"><img alt="" draggable="false" tabindex="0" /><div class="placeholder">…</div></div>';
     const head = root.querySelector('.tile-head');
     const index = root.querySelector('.tile-index');
+    const profile = root.querySelector('.tile-profile');
     const title = root.querySelector('.tile-title');
     const tabUrl = root.querySelector('.tile-url');
     const screen = root.querySelector('.tile-screen');
     const img = root.querySelector('img');
     const placeholder = root.querySelector('.placeholder');
-    const tile = { id, root, head, index, title, tabUrl, screen, img, placeholder };
+    const tile = { id, root, head, index, profile, title, tabUrl, screen, img, placeholder };
     head.addEventListener('click', () => {
       selectTab(id).catch(() => {});
     });
@@ -224,6 +227,8 @@
         tileMap.set(tab.id, tile);
       }
       tile.index.textContent = String(index + 1);
+      tile.profile.textContent = tab.profile ? `@${tab.profile}` : '';
+      tile.profile.hidden = !tab.profile || tab.profile === 'default';
       tile.title.textContent = tab.title || 'Untitled';
       tile.tabUrl.textContent = tab.url || '';
       grid.appendChild(tile.root);

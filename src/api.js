@@ -114,12 +114,15 @@ export function createApiServer(session, config) {
 
     try {
       if (pathname === '/healthz') {
+        const chrome = await session.chrome.status();
         sendJson(res, 200, {
           ok: true,
           name: 'browserd',
-          version: '1.3.1',
+          version: '1.4.0',
           pid: process.pid,
-          cdpPort: config.cdpPort,
+          cdpPort: chrome.cdpPort,
+          chromeRunning: chrome.running,
+          profile: session.profiles.current().name,
           live: `http://127.0.0.1:${config.port}/live`,
         });
         return;
@@ -201,7 +204,11 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/open' && req.method === 'POST') {
-        sendJson(res, 200, await session.open({ url: params.url, newTab: truthy(params.newTab) }));
+        sendJson(
+          res,
+          200,
+          await session.open({ url: params.url, newTab: truthy(params.newTab), profile: params.profile }),
+        );
         return;
       }
 
@@ -717,7 +724,11 @@ export function createApiServer(session, config) {
       }
 
       if (pathname === '/v1/cookies' && req.method === 'POST') {
-        sendJson(res, 200, await session.setCookies({ cookies: params.cookies }));
+        sendJson(
+          res,
+          200,
+          await session.setCookies({ cookies: params.cookies, tabId: params.tabId, profile: params.profile }),
+        );
         return;
       }
 
